@@ -1,0 +1,10 @@
+apiVersion: 1
+
+providers:
+  - name: sensors
+    folder: Sensors
+    type: file
+    # Dashboards are code: the JSON file is the source of truth, so UI saves are blocked.
+    allowUiUpdates: false
+    options:
+      path: /etc/grafana/dashboards

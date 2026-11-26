@@ -1,0 +1,32 @@
+% Overview: five layers left to right, metadata path underneath.
+\begin{tikzpicture}[x=1cm, y=1cm]
+  % layer headings
+  \foreach \x/\c/\t in {0/cSim/GENERATE, 3.7/cMqtt/TRANSPORT, 7.4/cTel/INGEST, 11.1/cInflux/STORE, 14.8/cGraf/VISUALISE \& ALERT}
+    \node[head=\c] at (\x, 1.4) {\t};
+
+  \node[comp=cSim]    (sim) at (0, 0)    {\textbf{Simulator}\\\scriptsize tig\_sim (Python)};
+  \node[comp=cMqtt]   (mq)  at (3.7, 0)  {\textbf{Mosquitto}\\\scriptsize MQTT broker};
+  \node[comp=cTel]    (tg)  at (7.4, 0)  {\textbf{Telegraf}\\\scriptsize mqtt\_consumer};
+  \node[comp=cInflux] (ix)  at (11.1, 0) {\textbf{InfluxDB 2.7}\\\scriptsize bucket \texttt{sensors}};
+  \node[comp=cGraf]   (gf)  at (14.8, 0) {\textbf{Grafana}\\\scriptsize dashboard + alerts};
+
+  \node[comp=cFile]   (cat) at (0, -2.6)    {\textbf{sensors.csv}\\\scriptsize sensor catalogue};
+  \node[comp=cPg]     (pg)  at (11.1, -2.6) {\textbf{PostgreSQL}\\\scriptsize table \texttt{sensors}};
+
+  \draw[flow=cMqtt]   (sim) -- node[lbl, above=3pt] {JSON} (mq);
+  \draw[flow=cTel]    (mq)  -- node[lbl, above=3pt] {QoS 1} (tg);
+  \draw[flow=cInflux] (tg)  -- node[lbl, above=3pt] {points} (ix);
+  \draw[flow=cGraf]   (ix)  -- node[lbl, above=3pt] {InfluxQL} (gf);
+  \draw[flow=cGraf]   (pg.east) -| node[lbl, pos=0.25, below=3pt] {SQL} (gf.south);
+
+  \draw[link] (cat) -- node[lbl, below=3pt] {\texttt{COPY} on first start} (pg);
+  \draw[link] (cat) -- node[lbl, right=2pt] {read} (sim);
+
+  \node[pill=cGraf!80!black] at (14.8, -1.3) {join on sensor\_id};
+
+  \begin{scope}[on background layer]
+    \node[draw=cMqtt!40, fill=cMqtt!3, rounded corners=8pt, line width=0.8pt, dashed, inner sep=8pt,
+          fit=(mq)(gf)(pg)] (dc) {};
+  \end{scope}
+  \node[font=\scriptsize\sffamily, text=cMqtt!60!black, anchor=south east] at (dc.south east) {Docker Compose};
+\end{tikzpicture}

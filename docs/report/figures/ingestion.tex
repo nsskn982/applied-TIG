@@ -1,0 +1,28 @@
+% One reading on its way from MQTT message to InfluxDB point.
+\begin{tikzpicture}[x=1cm, y=1cm]
+  \node[card=cMqtt, text width=4.2cm] (msg) at (0, 0) {%
+    {\sffamily\bfseries\color{cMqtt!70!black} MQTT message}\\[3pt]
+    \textbf{topic}\\ \texttt{sensors/S001/data}\\[3pt]
+    \textbf{payload}\\ \texttt{\{"sensor\_id": "S001",}\\ \texttt{\ \ "value": 21.3\}}};
+
+  \node[card=cTel, text width=4.2cm, right=2.2cm of msg] (tel) {%
+    {\sffamily\bfseries\color{cTel!70!black} Telegraf}\\[3pt]
+    \texttt{data\_format = "json"}\\
+    \texttt{tag\_keys = ["sensor\_id"]}\\
+    \texttt{name\_override = "env"}\\
+    \texttt{topic\_tag = ""}\\[2pt]
+    {\scriptsize\itshape batches of 1000, buffer 100\,000}};
+
+  \node[card=cInflux, text width=4.6cm, right=2.2cm of tel] (pt) {%
+    {\sffamily\bfseries\color{cInflux!70!black} InfluxDB point}\\[5pt]
+    \texttt{\colorbox{cInflux!25}{env},\colorbox{cTel!25}{sensor\_id=S001}}\\[2pt]
+    \texttt{\ \colorbox{cMqtt!20}{value=21.3}\ \colorbox{cFile!20}{1795478400}}\\[5pt]
+    {\scriptsize
+     \colorbox{cInflux!25}{\strut measurement}\
+     \colorbox{cTel!25}{\strut tag}\
+     \colorbox{cMqtt!20}{\strut field}\
+     \colorbox{cFile!20}{\strut time}}};
+
+  \draw[flow=cTel]    (msg) -- node[lbl, above=3pt] {subscribe} node[lbl, below=3pt] {\texttt{sensors/+/data}} (tel);
+  \draw[flow=cInflux] (tel) -- node[lbl, above=3pt] {write} node[lbl, below=3pt] {every 5\,s} (pt);
+\end{tikzpicture}

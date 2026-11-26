@@ -1,0 +1,80 @@
+# Faulty = the reading can't be trusted: physically impossible for the sensor model,
+# or frozen. Ranges come from PostgreSQL, so each sensor model gets its own limits.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: faulty
+    folder: Sensors
+    interval: 1m
+    rules:
+      - uid: sensor-out-of-range
+        title: Sensor faulty (out of range)
+        condition: E
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: influxdb
+            model:
+              refId: A
+              rawQuery: true
+              resultFormat: time_series
+              query: SELECT last("value") FROM "env" WHERE $timeFilter GROUP BY "sensor_id"
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last, settings: { mode: dropNN } }
+          - refId: C
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: metadata
+            model: { refId: C, rawQuery: true, editorMode: code, format: table,
+                     rawSql: "SELECT sensor_id, range_min FROM sensors WHERE active" }
+          - refId: D
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: metadata
+            model: { refId: D, rawQuery: true, editorMode: code, format: table,
+                     rawSql: "SELECT sensor_id, range_max FROM sensors WHERE active" }
+          - refId: E
+            datasourceUid: __expr__
+            model: { refId: E, type: math, expression: "$B < $C || $B > $D" }
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        labels:
+          status: faulty
+          severity: warning
+        annotations:
+          summary: "{{ $labels.sensor_id }} is FAULTY: {{ $values.B }} is outside the sensor's range"
+
+      - uid: sensor-stuck
+        title: Sensor faulty (stuck)
+        condition: E
+        data:
+          # spread = max - min; 0 over 30 min means the value never changed.
+          - refId: A
+            relativeTimeRange: { from: 1800, to: 0 }
+            datasourceUid: influxdb
+            model: { refId: A, rawQuery: true, resultFormat: time_series,
+                     query: "SELECT spread(\"value\") FROM \"env\" WHERE $timeFilter GROUP BY \"sensor_id\"" }
+          # Require enough readings, so a sensor that just came online isn't flagged.
+          - refId: B
+            relativeTimeRange: { from: 1800, to: 0 }
+            datasourceUid: influxdb
+            model: { refId: B, rawQuery: true, resultFormat: time_series,
+                     query: "SELECT count(\"value\") FROM \"env\" WHERE $timeFilter GROUP BY \"sensor_id\"" }
+          - refId: C
+            datasourceUid: __expr__
+            model: { refId: C, type: reduce, expression: A, reducer: last, settings: { mode: dropNN } }
+          - refId: D
+            datasourceUid: __expr__
+            model: { refId: D, type: reduce, expression: B, reducer: last, settings: { mode: dropNN } }
+          - refId: E
+            datasourceUid: __expr__
+            model: { refId: E, type: math, expression: "$C == 0 && $D >= 100" }
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        labels:
+          status: faulty
+          severity: warning
+        annotations:
+          summary: "{{ $labels.sensor_id }} is FAULTY: value unchanged for 30 min"

@@ -1,0 +1,33 @@
+% Shared colours and TikZ styles for all figures.
+% One colour per layer, reused in every diagram, so a reader can track a component across figures.
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds,calc,shadows,decorations.pathreplacing}
+
+\definecolor{cSim}{HTML}{16A085}    % simulator / Python
+\definecolor{cMqtt}{HTML}{2E86DE}   % MQTT transport
+\definecolor{cTel}{HTML}{E67E22}    % Telegraf ingest
+\definecolor{cInflux}{HTML}{27AE60} % InfluxDB time series
+\definecolor{cPg}{HTML}{8E44AD}     % PostgreSQL metadata
+\definecolor{cGraf}{HTML}{E74C3C}   % Grafana
+\definecolor{cFile}{HTML}{7F8C8D}   % configuration files
+
+\definecolor{sOK}{HTML}{2ECC71}
+\definecolor{sWarn}{HTML}{F1C40F}
+\definecolor{sCrit}{HTML}{E74C3C}
+\definecolor{sOff}{HTML}{95A5A6}
+\definecolor{sFault}{HTML}{D35400}
+
+\tikzset{
+  comp/.style={rectangle, rounded corners=5pt, draw=#1!70!black, fill=#1!15, line width=1pt,
+               align=center, font=\small\sffamily, minimum height=1.25cm, text width=2.15cm,
+               drop shadow={opacity=0.18, shadow xshift=0.6mm, shadow yshift=-0.6mm}},
+  card/.style={rectangle, rounded corners=4pt, draw=#1!70!black, fill=#1!8, line width=0.9pt,
+               align=left, font=\footnotesize, inner sep=5pt},
+  head/.style={font=\scriptsize\bfseries\sffamily, text=#1!65!black},
+  flow/.style={-{Stealth[length=2.8mm, width=2.2mm]}, line width=1.2pt, draw=#1!65!black},
+  flow/.default=black,
+  link/.style={-{Stealth[length=2.4mm]}, line width=1pt, dashed, draw=#1!65!black},
+  link/.default=cFile,
+  lbl/.style={font=\scriptsize\sffamily, text=black!70, fill=white, inner sep=1.5pt, rounded corners=1pt},
+  pill/.style={rectangle, rounded corners=6pt, fill=#1, text=white, font=\scriptsize\bfseries\sffamily,
+               inner xsep=5pt, inner ysep=2.5pt},
+}

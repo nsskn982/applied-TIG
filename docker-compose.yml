@@ -1,0 +1,17 @@
+# Root compose file only wires the layers together. Each service owns its folder
+# (compose.yml + config), so a layer can be swapped or scaled without touching the others.
+name: tig-sensors
+
+include:
+  - path: mosquitto/compose.yml   # transport
+    env_file: .env
+  - path: influxdb/compose.yml    # time-series storage
+    env_file: .env
+  - path: postgres/compose.yml    # metadata storage
+    env_file: .env
+  - path: telegraf/compose.yml    # ingest (MQTT -> InfluxDB)
+    env_file: .env
+  - path: grafana/compose.yml     # visualisation + alerting
+    env_file: .env
+  - path: cloud/compose.yml       # optional: mirror to InfluxDB/Grafana Cloud (profile "cloud")
+    env_file: .env

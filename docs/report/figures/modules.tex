@@ -1,0 +1,55 @@
+% Left: infrastructure modules (one folder per service). Right: the tig_sim dependency graph.
+% Both read the same catalogue, config/sensors.csv.
+\begin{tikzpicture}[x=1cm, y=1cm,
+  mod/.style={rectangle, rounded corners=3pt, draw=#1!70!black, fill=#1!15, line width=0.8pt,
+              font=\scriptsize\ttfamily, minimum height=0.62cm, text width=1.8cm, align=center},
+  dep/.style={-{Stealth[length=2mm]}, line width=0.8pt, draw=black!50}]
+
+  % ---------------- infrastructure
+  \node[head=cFile] at (0, 4.2) {INFRASTRUCTURE};
+  \node[mod=cFile, text width=3.2cm] (env)  at (0, 3.4) {.env};
+  \node[mod=cFile, text width=3.2cm] (root) at (0, 2.4) {docker-compose.yml};
+  \draw[dep, dashed] (env) -- node[lbl, right=2pt] {variables} (root);
+  \foreach \n/\c/\y in {mosquitto/cMqtt/1.2, telegraf/cTel/0.4, influxdb/cInflux/-0.4, postgres/cPg/-1.2, grafana/cGraf/-2.0} {
+    \node[mod=\c, text width=3.2cm] (\n) at (0, \y) {\n/compose.yml};
+    \draw[dep] (root.west) -- ++(-0.35,0) |- (\n.west);
+  }
+  \node[font=\scriptsize\itshape, text=black!60, rotate=90] at (-2.25, 0.2) {include};
+  \node[mod=cTel, fill=cTel!6, text width=2.5cm, right=0.45cm of telegraf] (tdir) {telegraf.d/\\one file / plugin};
+  \node[mod=cGraf, fill=cGraf!6, text width=2.5cm, right=0.45cm of grafana] (adir) {alerting/\\one file / status};
+  \draw[dep] (telegraf) -- (tdir);
+  \draw[dep] (grafana) -- (adir);
+
+  % ---------------- tig_sim package
+  \begin{scope}[xshift=10.2cm]
+    \node[head=cSim] at (0, 4.2) {tig\_sim PACKAGE};
+    \node[mod=cSim, text width=2.9cm] (cli1) at (-2.2, 3.4) {simulate\_mqtt.py};
+    \node[mod=cSim, text width=3.5cm] (cli2) at (2.6, 3.4)  {generate\_sample\_data.py};
+
+    \node[mod=cSim, fill=cSim!6] (faults)    at (-3.6, 1.7) {faults.py};
+    \node[mod=cSim, fill=cSim!6] (publisher) at (-1.2, 1.7) {publisher.py};
+    \node[mod=cSim, fill=cSim!6] (models)    at (1.2, 1.7)  {models.py};
+    \node[mod=cSim, fill=cSim!6] (formats)   at (3.6, 1.7)  {formats.py};
+    \node[mod=cSim, fill=cSim!6] (catalogue) at (1.2, 0.2)  {catalogue.py};
+    \node[mod=cMqtt] (paho) at (-1.2, 0.2) {paho-mqtt};
+
+    \draw[dep] (cli1.south) -- (faults.north);
+    \draw[dep] (cli1.south) -- (publisher.north);
+    \draw[dep] (cli1.south) -- (models.north);
+    \draw[dep] (cli2.south) -- (models.north);
+    \draw[dep] (cli2.south) -- (formats.north);
+    \draw[dep] (models) -- (catalogue);
+    \draw[dep, draw=cMqtt!80!black] (publisher) -- node[lbl, left=2pt] {only here} (paho);
+
+    \begin{scope}[on background layer]
+      \node[draw=cSim!50, fill=cSim!4, rounded corners=6pt, dashed, inner sep=6pt,
+            fit=(faults)(formats)(catalogue)] {};
+    \end{scope}
+
+    \node[mod=cFile, text width=2.8cm, fill=sWarn!30, draw=sWarn!55!black] (csv) at (1.2, -1.7) {config/sensors.csv};
+    \draw[dep] (catalogue) -- node[lbl, right=2pt] {read} (csv);
+  \end{scope}
+
+  % shared catalogue also seeds PostgreSQL
+  \draw[dep, dashed, draw=cPg!70!black] (csv.west) -| node[lbl, pos=0.25, below=2pt] {\texttt{COPY} on first start} (5.6, -1.2) -- (postgres.east);
+\end{tikzpicture}

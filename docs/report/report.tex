@@ -1,0 +1,517 @@
+% Build:  latexmk -pdf report.tex      (uses biber; see latexmkrc)
+\documentclass[11pt,a4paper]{article}
+
+% ---------------------------------------------------------------- packages
+\usepackage[british]{babel}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{booktabs,tabularx,array}
+\usepackage[table]{xcolor}
+\usepackage{listings}
+\usepackage{amsmath}
+\usepackage{tikz}
+\usepackage{adjustbox}
+\usepackage{caption}
+\input{figures/styles}   % shared colours (one per layer) and TikZ styles
+
+% \tikzfig{file}{caption}{label}: one diagram from figures/, scaled down only if wider than the text
+\newcommand{\tikzfig}[3]{%
+  \begin{figure}[tbp]\centering
+    \begin{adjustbox}{max width=\linewidth}\input{figures/#1}\end{adjustbox}
+    \caption{#2}\label{#3}
+  \end{figure}}
+\usepackage{csquotes}
+\usepackage[hidelinks]{hyperref}
+
+% ---------------------------------------------------------------- Harvard referencing
+% biblatex authoryear adjusted to the usual Harvard conventions:
+% (Author, Year) in text; Author, I. (Year) 'Article', Journal, vol(no), pp.;
+% online sources end with "Available at: URL (Accessed: date)".
+\usepackage[
+  backend=biber,
+  style=authoryear,
+  maxcitenames=2,
+  maxbibnames=10,
+  uniquelist=false,
+  uniquename=false,
+  dashed=false,
+  giveninits=true,
+  date=year,
+  urldate=long,
+  isbn=false,
+  eprint=false
+]{biblatex}
+\addbibresource{references.bib}
+
+\renewcommand*{\nameyeardelim}{\addcomma\space}
+\DeclareNameAlias{sortname}{family-given}
+\DeclareNameAlias{default}{family-given}
+\DeclareDelimFormat[bib]{nameyeardelim}{\addspace}
+\DeclareFieldFormat{biblabeldate}{\mkbibparens{#1}}
+\DeclareFieldFormat[article,inproceedings,incollection]{title}{\mkbibquote{#1}}
+\DeclareFieldFormat[online,manual,book]{title}{\mkbibemph{#1}}
+\DeclareFieldFormat{url}{Available at\addcolon\space\url{#1}}
+\DeclareFieldFormat{urldate}{\mkbibparens{Accessed\addcolon\space#1}}
+\DeclareFieldFormat{doi}{doi\addcolon\space\href{https://doi.org/#1}{\nolinkurl{#1}}}
+\DeclareFieldFormat[article]{number}{\mkbibparens{#1}}
+\renewbibmacro*{volume+number+eid}{%
+  \printfield{volume}\setunit*{}\printfield{number}%
+  \setunit{\addcomma\space}\printfield{eid}}
+\renewbibmacro{in:}{\ifentrytype{article}{}{\printtext{\bibstring{in}\intitlepunct}}}
+\DefineBibliographyStrings{british}{andothers={et al\adddot}, urlseen={Accessed}}
+% "26 November 2026" rather than "26th Nov. 2026"
+\DefineBibliographyExtras{british}{\protected\def\mkbibordinal#1{\stripzeros{#1}}}
+\DefineBibliographyStrings{british}{%
+  january={January}, february={February}, march={March}, april={April},
+  may={May}, june={June}, july={July}, august={August}, september={September},
+  october={October}, november={November}, december={December}}
+% Undated sources (e.g. datasheets) cite as "n.d.", not as the access year.
+\DeclareLabeldate{\field{date}\field{eventdate}\field{origdate}\literal{nodate}}
+
+% ---------------------------------------------------------------- listings
+\definecolor{codebg}{gray}{0.96}
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  backgroundcolor=\color{codebg},
+  frame=single, rulecolor=\color{gray!40},
+  breaklines=true, columns=fullflexible, keepspaces=true,
+  showstringspaces=false, upquote=true,
+  aboveskip=0.8em, belowskip=0.8em
+}
+
+\newcommand{\code}[1]{\texttt{#1}}
+\setlength{\emergencystretch}{3em} % long file names in \code{} would otherwise overrun the margin
+
+% ---------------------------------------------------------------- title
+\title{Scalable, Modular Sensor Monitoring with the TIG Stack\\[0.3em]
+  \large Telegraf, InfluxDB and Grafana with PostgreSQL Metadata}
+\author{Nanda Srikanth Saroj Kumar Nanda}
+\date{26 November 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent This report documents a sensor-monitoring system built on the TIG stack (Telegraf, InfluxDB
+and Grafana), with sensor metadata held in a separate PostgreSQL database. Readings from five fictional
+laboratory sensors travel over MQTT into InfluxDB. Grafana classifies each sensor as \emph{OK},
+\emph{Warning}, \emph{Critical}, \emph{Offline} or \emph{Faulty}, using only InfluxQL queries, panel
+thresholds, value mappings and alert rules, and no Flux. The central design decision is to keep all
+per-sensor configuration in the relational database, so that the dashboard and alert rules are generic
+and adding a sensor requires no change to Grafana. The system is split into independently replaceable
+modules: one folder per service, and a small Python package for simulation. The report describes the
+architecture, the techniques used to express per-sensor thresholds without Flux, a staged path to
+larger deployments, and the results of an end-to-end verification that included injected sensor faults.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% =====================================================================
+\section{Introduction}
+% =====================================================================
+
+Environmental monitoring of laboratories and server rooms is a typical Internet of Things (IoT) workload.
+Many small devices periodically report a single numeric value, and operators need to see quickly
+whether each device is healthy, out of tolerance, silent or broken \parencite{alfuqaha2015iot}. Such
+data is naturally a time series, and purpose-built time-series management systems handle
+timestamp-ordered writes and windowed aggregation far more efficiently than general-purpose
+databases \parencite{jensen2017tsms,bader2017tsdb}.
+
+The TIG stack is a common open-source answer to this problem. Telegraf collects data, InfluxDB stores
+it, and Grafana visualises it and raises alerts. Static facts about each sensor, such as its location,
+model and limits, are relational rather than temporal, so this project stores them in PostgreSQL and
+links the two stores by a shared key, \code{sensor\_id}.
+
+The project had three goals:
+\begin{enumerate}
+  \item \textbf{Correct status logic} for five status classes (Section~\ref{sec:requirements}), with no
+        Flux, using Grafana's InfluxQL support, thresholds, value mappings and alert rules.
+  \item \textbf{Scalability}: the design should grow from five sensors to thousands without being
+        rewritten (Section~\ref{sec:scalability}).
+  \item \textbf{Modularity}: each part should be understandable, testable and replaceable on its own
+        (Section~\ref{sec:modularity}).
+\end{enumerate}
+
+% =====================================================================
+\section{Background}
+% =====================================================================
+
+\subsection{MQTT}
+MQTT is a lightweight publish/subscribe protocol standardised by OASIS \parencite{oasis2019mqtt5}.
+Clients publish messages to hierarchical \emph{topics}, and a broker forwards them to subscribers whose
+topic filters match. Version~5.0 adds \emph{shared subscriptions}: subscribers that join the same share
+group (\code{\$share/<group>/<filter>}) receive the messages between them rather than each receiving a
+copy. This is the mechanism used here for horizontal scaling of ingest. Eclipse Mosquitto is a small,
+standards-compliant MQTT broker \parencite{light2017mosquitto}.
+
+\subsection{Telegraf and InfluxDB}
+Telegraf is a plugin-driven agent: \emph{input} plugins collect or receive metrics and \emph{output}
+plugins write them, configured in TOML files that may be split across a configuration directory
+\parencite{influx2026telegrafconfig}. Its MQTT consumer plugin subscribes to topics and parses payloads,
+for example JSON, into metrics \parencite{influx2026mqttconsumer}.
+
+InfluxDB~2 organises data into \emph{buckets}. Each point has a measurement name, indexed \emph{tags},
+unindexed \emph{fields} and a timestamp. Every distinct combination of measurement and tag values forms
+a \emph{series}, and the number of series (its \emph{cardinality}) drives memory use, so InfluxData
+recommends keeping tags few and bounded \parencite{influx2026schema}. InfluxDB~2's native language is
+Flux, but it still accepts InfluxQL once a bucket is mapped to a database and retention policy (a
+\emph{DBRP mapping}) \parencite{influx2026dbrp}.
+
+\subsection{Grafana}
+Grafana queries data sources and renders panels. It can be fully configured from files
+(\emph{provisioning}), including data sources, dashboards and alert rules
+\parencite{grafana2026provisioning,grafana2026alertprov}. Three features are central to this design:
+\begin{itemize}
+  \item \textbf{Repeating panels}: a panel can be repeated once per value of a multi-value dashboard
+        variable \parencite{grafana2026repeat}.
+  \item \textbf{Config from query results}: a transformation that takes one query's result and applies
+        it as field configuration (for example \emph{min}, \emph{max} or \emph{unit}) to the other
+        queries' results \parencite{grafana2026transform}.
+  \item \textbf{Multi-dimensional alerts}: one alert rule produces a separate alert instance per label
+        set (per series), each evaluated independently \parencite{grafana2026multidim}.
+\end{itemize}
+
+% =====================================================================
+\section{Requirements}\label{sec:requirements}
+% =====================================================================
+
+The example building has two laboratories and a server room (Table~\ref{tab:sensors}). Temperature and
+humidity follow a daily sine wave peaking around 15:00; CO\textsubscript{2} rises by 150\,ppm during
+office hours (08:00--18:00). Valid ranges come from the sensor datasheets: the DHT22 measures
+$-40$ to $80\,^\circ$C and 0--100\,\%RH \parencite{aosong_dht22}, and the MH-Z19B measures
+0--5000\,ppm CO\textsubscript{2} \parencite{winsen2020mhz19b}.
+
+\begin{table}[ht]
+\centering\small
+\caption{Example sensors (catalogue in \code{config/sensors.csv}).}\label{tab:sensors}
+\begin{tabular}{llllllll}
+\toprule
+ID & Location & Type & Unit & Normal & Warn & Crit & Valid range \\
+\midrule
+S001 & Lab A       & temperature & $^\circ$C & 19.5--22.5 & $\geq 26$   & $\geq 30$   & $-40$\ldots80 (DHT22) \\
+S002 & Lab A       & humidity    & \%RH      & 39--51     & $\geq 60$   & $\geq 70$   & 0\ldots100 (DHT22) \\
+S003 & Lab B       & temperature & $^\circ$C & 18.3--20.7 & $\geq 26$   & $\geq 30$   & $-40$\ldots80 (DHT22) \\
+S004 & Server Room & temperature & $^\circ$C & 23.2--24.8 & $\geq 26$   & $\geq 30$   & $-40$\ldots80 (DHT22) \\
+S005 & Lab B       & CO\textsubscript{2} & ppm & 420--930 & $\geq 1000$ & $\geq 1500$ & 0\ldots5000 (MH-Z19B) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:status} defines the five statuses. A further constraint is that \textbf{no Flux} may be
+used: every rule must be expressed with InfluxQL and Grafana's built-in features.
+
+\begin{table}[ht]
+\centering\small
+\caption{Status rules.}\label{tab:status}
+\begin{tabularx}{\linewidth}{lX}
+\toprule
+Status & Rule \\
+\midrule
+OK       & latest value $<$ \code{warn\_max} \\
+Warning  & latest value $\geq$ \code{warn\_max} \\
+Critical & latest value $\geq$ \code{crit\_max} \\
+Offline  & no reading for 5 minutes \\
+Faulty   & value outside \code{range\_min}\ldots\code{range\_max} of the sensor model, or unchanged for 30 minutes \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% =====================================================================
+\section{Architecture}
+% =====================================================================
+
+Figure~\ref{fig:arch} shows the data flow. A Python simulator publishes JSON readings to the topic
+\code{sensors/<sensor\_id>/data}. Telegraf subscribes, renames every metric to the measurement
+\code{env}, keeps \code{sensor\_id} as the only tag and writes to InfluxDB. PostgreSQL holds the
+metadata, loaded from the same CSV catalogue the simulator reads. Grafana queries both databases and
+joins them on \code{sensor\_id}. All services run under Docker Compose with pinned image versions.
+
+Each layer has one colour, and the same colour marks that component in every later figure.
+
+\tikzfig{architecture}{System overview. Solid arrows carry data; dashed arrows show where the shared
+sensor catalogue is read.}{fig:arch}
+
+% =====================================================================
+\section{Implementation}
+% =====================================================================
+
+\subsection{Data model}
+Each reading becomes one InfluxDB point: measurement \code{env}, tag \code{sensor\_id}, field
+\code{value}. Descriptive attributes (location, type, unit, model) are deliberately \emph{not} tags.
+Keeping them in PostgreSQL means each new sensor adds exactly one series, which keeps cardinality
+proportional to the number of sensors \parencite{influx2026schema}. The relational schema
+(Listing~\ref{lst:schema}) enforces the ordering of limits with \code{CHECK} constraints. A view maps
+human-readable units to Grafana unit identifiers. Figure~\ref{fig:datamodel} shows the split: fast-changing
+readings on one side, slow-changing facts on the other, with \code{sensor\_id} as the only link.
+
+\tikzfig{datamodel}{Data model. Readings live in InfluxDB, sensor facts and limits live in PostgreSQL,
+and Grafana joins the two on \code{sensor\_id}.}{fig:datamodel}
+
+\begin{lstlisting}[language=SQL, caption={Metadata schema (excerpt of \code{postgres/metadata.sql}).}, label={lst:schema}]
+CREATE TABLE sensors (
+    sensor_id text PRIMARY KEY, location text NOT NULL, type text NOT NULL,
+    unit text NOT NULL, model text NOT NULL,
+    normal_min double precision, normal_max double precision,
+    warn_max  double precision NOT NULL,  crit_max  double precision NOT NULL,
+    range_min double precision NOT NULL,  range_max double precision NOT NULL,
+    active boolean NOT NULL DEFAULT true,
+    CHECK (warn_max < crit_max), CHECK (range_min < range_max));
+COPY sensors FROM '/seed/sensors.csv' WITH (FORMAT csv, HEADER true);
+\end{lstlisting}
+
+The table is filled with PostgreSQL's \code{COPY} command \parencite{postgres2026copy} from the same CSV
+file the simulator reads, so the two can never disagree about which sensors exist.
+
+\subsection{Ingestion}
+Telegraf's MQTT consumer subscribes to \code{sensors/+/data} with QoS~1, parses the JSON payload and
+promotes \code{sensor\_id} to a tag \parencite{influx2026mqttconsumer}. Two settings deserve comment.
+First, the plugin's default \code{topic} tag is disabled: it duplicates \code{sensor\_id} and would only
+add cardinality. Second, the agent's metric buffer is set to 100\,000 points, so readings survive a short
+InfluxDB outage instead of being dropped. On first start, an initialisation script creates the DBRP
+mapping \code{sensors/autogen} (required for InfluxQL; \cite{influx2026dbrp}) and loads 24 hours of
+sample data for 24 November 2026. Figure~\ref{fig:ingestion} follows one reading through the pipeline.
+
+\tikzfig{ingestion}{Ingestion of one reading: the MQTT message, the Telegraf settings that shape it,
+and the resulting InfluxDB point.}{fig:ingestion}
+
+\subsection{Per-sensor thresholds without Flux}\label{sec:thresholds}
+Grafana thresholds are normally constants typed into a panel. That does not scale: with $n$ sensors it
+means $n$ hand-maintained panels. Instead, the dashboard has a single Stat panel, repeated for each value
+of a \code{\$sensor\_id} variable whose values come from PostgreSQL \parencite{grafana2026repeat}. Each
+repetition runs two queries:
+\begin{lstlisting}
+A (InfluxQL): SELECT last("value") FROM "env"
+              WHERE time > now() - 5m AND "sensor_id" = '$sensor_id'
+B (SQL):      SELECT warn_max, crit_max, grafana_unit FROM sensor_display
+              WHERE sensor_id = '$sensor_id'
+\end{lstlisting}
+
+The \emph{Config from query results} transformation applies B's columns to A as field configuration
+\parencite{grafana2026transform}. It can set \emph{min}, \emph{max} and \emph{unit}, but it cannot give
+dynamically created threshold steps different colours. The design works around this by mapping
+\code{warn\_max} to \emph{min} and \code{crit\_max} to \emph{max}, and setting the panel's thresholds in
+\emph{percentage} mode. For a value $v$, Grafana computes
+\begin{equation}
+  p = 100 \cdot \frac{v - w}{c - w}, \qquad w = \code{warn\_max},\; c = \code{crit\_max},
+\end{equation}
+and picks the colour from fixed percentage steps: green below 0\,\%, yellow from 0\,\%, red from
+100\,\%. Hence $v < w \Rightarrow p < 0$ (OK), $w \leq v < c \Rightarrow 0 \leq p < 100$ (Warning), and
+$v \geq c \Rightarrow p \geq 100$ (Critical). The colour boundaries therefore fall exactly on each
+sensor's own limits, while the panel definition contains no sensor-specific number.
+Figure~\ref{fig:thresholds} shows this for S001.
+
+\emph{Offline} needs no extra logic. Query A only looks at the last five minutes, so a silent sensor
+returns no data, and a \emph{null} value mapping renders it as a grey ``OFFLINE''.
+
+\tikzfig{thresholds}{Per-sensor thresholds for S001. PostgreSQL's \code{warn\_max} and \code{crit\_max}
+become the field's min and max, so fixed percentage steps at 0\,\% and 100\,\% fall exactly on the
+sensor's own limits.}{fig:thresholds}
+
+\subsection{Alert rules}
+Each status is a single \emph{multi-dimensional} rule rather than one rule per sensor
+\parencite{grafana2026multidim}. InfluxDB returns one series per \code{sensor\_id}. A SQL query returns
+a table with a string column \code{sensor\_id} and one numeric column, which Grafana turns into one
+labelled number per sensor. A Math expression then compares the two, pairing them by their
+\code{sensor\_id} label (Listing~\ref{lst:critical}).
+
+\begin{lstlisting}[caption={Critical rule (abridged from \code{grafana/provisioning/alerting/critical.yml}).}, label={lst:critical}]
+A: SELECT last("value") FROM "env" WHERE $timeFilter GROUP BY "sensor_id"   # last 5 min
+B: reduce(A, last)
+C: SELECT sensor_id, crit_max FROM sensors WHERE active                    # PostgreSQL
+D: $B >= $C                                                                # condition
+\end{lstlisting}
+
+Figure~\ref{fig:alerting} traces one evaluation with the values recorded during the \code{-{}-spike S001}
+test: one rule, five instances, and only S001 firing.
+
+\tikzfig{alerting}{Evaluation of the Critical rule during the \code{-{}-spike S001} test. Query results
+are paired by the \code{sensor\_id} label, giving one alert instance per sensor.}{fig:alerting}
+
+The \emph{Faulty (out of range)} rule has the same shape, with \code{\$B < \$C || \$B > \$D} against
+\code{range\_min} and \code{range\_max}. The \emph{Faulty (stuck)} rule uses InfluxQL's \code{spread}
+(maximum minus minimum) over 30 minutes \parencite{influx2026functions}. It fires when the spread is 0
+and at least 100 readings exist, so a sensor that has only just come online is not flagged.
+
+\paragraph{Detecting absence.} \emph{Offline} is the subtle case. In a multi-dimensional rule, a series
+that disappears is not reported as ``no data''; its instance simply resolves. The rule therefore looks
+back 24 hours, a window in which the silent sensor still has a series, and asks InfluxDB for
+\begin{lstlisting}
+SELECT moving_average(count("value"), 5) FROM "env"
+WHERE $timeFilter GROUP BY time(1m), "sensor_id" fill(0)
+\end{lstlisting}
+\code{fill(0)} turns empty minutes into zero counts, so the last value is the mean number of readings
+per minute over the last five minutes. The condition is that this value \emph{equals} 0. An earlier
+version used ``$< 1$'' and was found during verification to mark a slow but healthy sensor, or one that
+had only just started, as offline (Section~\ref{sec:verification}). The known limitation is that a
+sensor silent for more than 24 hours drops out of the window. Figure~\ref{fig:offline} shows the
+mechanism for S003 in the \code{-{}-dead S003} test.
+
+\tikzfig{offline}{Offline detection for S003. \code{fill(0)} keeps the silent sensor's series alive,
+and the 5-minute moving average reaches 0 about five minutes after the last reading.}{fig:offline}
+
+\subsection{Simulator}
+The simulator is a small Python package, \code{tig\_sim}, with two command-line front ends:
+\code{simulate\_mqtt.py}, which publishes live data every 5\,s, and \code{generate\_sample\_data.py},
+which writes the historical sample. Because both use the same value models, history and live data have
+the same shape. Faults are injected with \code{-{}-dead} (stop publishing), \code{-{}-stuck} (repeat the
+first value) and \code{-{}-spike} (report 150). MQTT is handled by the Eclipse Paho client
+\parencite{paho2024python}, which is imported only by the publisher module.
+
+% =====================================================================
+\section{Modularity}\label{sec:modularity}
+% =====================================================================
+
+The decomposition follows \textcite{parnas1972modules}: each module hides one design decision that is
+likely to change.
+
+\begin{table}[ht]
+\centering\small
+\caption{Modules and the decision each one hides.}\label{tab:modules}
+\begin{tabularx}{\linewidth}{>{\ttfamily}lX}
+\toprule
+\normalfont Module & Hidden decision / reason to change \\
+\midrule
+.env                      & credentials and pinned image versions (single source) \\
+<service>/compose.yml     & how one service is deployed; the root file only \code{include}s them \parencite{docker2026include} \\
+telegraf/telegraf.d/*     & one file per input/output plugin; adding an output never touches the input \\
+grafana/provisioning/alerting/* & one file per status class \\
+config/sensors.csv        & which sensors exist and their limits (read by PostgreSQL and Python) \\
+tig\_sim/catalogue.py     & catalogue format \\
+tig\_sim/models.py        & healthy behaviour; a registry keyed by sensor type, so a new type is one decorated function \\
+tig\_sim/faults.py        & fault behaviour; each fault is a small class \\
+tig\_sim/formats.py       & output encodings (line protocol, CSV) \\
+tig\_sim/publisher.py     & transport; the only module that depends on \code{paho-mqtt} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Compose's \code{include} element loads each service file as its own sub-project, with relative paths
+resolved against that file's own folder \parencite{docker2026include}. A service folder is therefore
+self-contained and can be replaced, for example by swapping Mosquitto for another broker, without
+editing the others. Because only the publisher depends on the MQTT library, the models and faults can
+be unit-tested without a broker. Eight standard-library unit tests cover the catalogue, the models'
+ranges and daily shape, the faults and the line-protocol encoding. Figure~\ref{fig:modules} shows both
+halves of the decomposition and the one file they share.
+
+\tikzfig{modules}{Module structure. Left: one Compose file per service, included by the root file.
+Right: the \code{tig\_sim} dependency graph, where only \code{publisher.py} depends on the MQTT library.
+Both sides read \code{config/sensors.csv}.}{fig:modules}
+
+% =====================================================================
+\section{Scalability}\label{sec:scalability}
+% =====================================================================
+
+At five sensors reporting every 5\,s, the load is about one point per second, far below what a single
+InfluxDB node handles. The first thing to break as the system grows is therefore \emph{configuration},
+not throughput. The data-driven design in Section~\ref{sec:thresholds} removes that limit: adding the
+thousandth sensor is one catalogue row, with the same dashboard and the same four alert rules. Beyond
+that, Table~\ref{tab:stages} sets out a staged path in which each stage changes one layer and keeps the
+interfaces between layers unchanged \parencite{kleppmann2017ddia}, illustrated in
+Figure~\ref{fig:scaling}.
+
+\tikzfig{scaling}{Staged scaling path. Each stage changes one layer; the layer colours match
+Figure~\ref{fig:arch}.}{fig:scaling}
+
+\begin{table}[ht]
+\centering\small
+\caption{Staged scaling path. This repository implements stage 0.}\label{tab:stages}
+\begin{tabularx}{\linewidth}{lp{3.2cm}X}
+\toprule
+Stage & Scale & Change \\
+\midrule
+0 & up to $\sim$100 sensors, one host & as built: generic panels and rules, one series per sensor \\
+1 & hundreds to thousands & retention on the raw bucket; Telegraf aggregator writes 5-minute roll-ups to a long-retention bucket (downsampling without Flux); Grafana state in PostgreSQL \\
+2 & many hosts or sites & MQTT~5 shared subscriptions (\code{\$share/telegraf/sensors/+/data}) spread load across several Telegraf replicas \parencite{oasis2019mqtt5}; edge Telegraf agents per site; several Grafana replicas with high-availability alerting \\
+3 & beyond one InfluxDB node & shard by site or bucket, or duplicate Telegraf output blocks for redundancy; a durable log (e.g.\ Kafka) in front of Telegraf for replay; InfluxDB~3, which still accepts InfluxQL \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Two properties of the current design make these stages cheap. Telegraf is stateless, so it scales by
+adding replicas. And because every Grafana artefact is provisioned from files
+\parencite{grafana2026provisioning}, additional Grafana instances are identical by construction.
+
+% =====================================================================
+\section{Verification}\label{sec:verification}
+% =====================================================================
+
+The stack was started from empty volumes on Docker Engine 29.2 with the pinned images (Telegraf 1.32.3,
+InfluxDB 2.7.10, Mosquitto 2.0.20, PostgreSQL 16.6, Grafana 11.3.1). Results are summarised in
+Table~\ref{tab:results}. Alert states were read from Grafana's rule-status API, and panel queries were
+run through Grafana's query API.
+
+\begin{table}[ht]
+\centering\small
+\caption{Verification results.}\label{tab:results}
+\begin{tabularx}{\linewidth}{Xll}
+\toprule
+Check & Expected & Result \\
+\midrule
+All five services start; InfluxDB and PostgreSQL report healthy & running & pass \\
+Init script: DBRP mapping and sample data & 288 points $\times$ 5 sensors & pass \\
+PostgreSQL catalogue & 5 rows with limits & pass \\
+Both Grafana data sources & health OK & pass \\
+Explore query for 24 Nov 2026 & 5 series & pass \\
+Live data from simulator reaches \code{env} & values in normal band & pass \\
+Healthy run: all four rules & all instances Normal & pass \\
+\code{-{}-spike S001} & Critical + Faulty (range) for S001 & pass, at first evaluation \\
+\code{-{}-dead S003} & Offline for S003 within $\sim$5 min & pass, after $\approx$4.5 min \\
+\code{-{}-stuck S002} & Faulty (stuck) after 30 min & pass, after 30 min$^{\dagger}$ \\
+Simulator unit tests & 8 pass & pass \\
+\bottomrule
+\end{tabularx}
+
+\smallskip\raggedright\footnotesize $^{\dagger}$S001 was flagged as stuck at the same time. This is
+correct: during the test its spike value was a constant 150, so its readings genuinely did not change.
+\end{table}
+
+Verification found two defects, both now fixed:
+\begin{enumerate}
+  \item \textbf{Escaping in alert provisioning.} The rules were first written with \code{\$\$} to escape
+        \code{\$}, on the assumption that Grafana expands environment variables in every provisioning
+        file. Grafana 11.3 stored \code{\$\$B} literally, which would have broken every expression. Data
+        source provisioning does expand variables; alert-rule provisioning does not. The rules now use a
+        single \code{\$}.
+  \item \textbf{Offline condition.} A threshold of ``mean readings per minute $< 1$'' flagged every sensor
+        in the first minutes after start-up. The condition was changed to ``$= 0$''.
+\end{enumerate}
+The Stat panels' colours were checked indirectly: their queries return the expected value and limits,
+and the percentage-threshold arithmetic follows from Section~\ref{sec:thresholds}. They were not
+inspected visually in this run.
+
+% =====================================================================
+\section{Limitations and Further Work}
+% =====================================================================
+
+\begin{itemize}
+  \item Offline detection covers sensors that were heard from in the last 24 hours. A rule comparing
+        the catalogue's active sensors with those seen recently would close this gap.
+  \item No contact point is configured, so alerts are visible in Grafana but not delivered elsewhere.
+        Alert routing and notification design, for example paging only on symptoms that need action,
+        are discussed by \textcite{beyer2016sre}.
+  \item Warning is shown on the dashboard but has no alert rule; one could be added in the same form as
+        Critical.
+  \item Security is deliberately minimal (anonymous MQTT, demonstration credentials in \code{.env}).
+        A deployment would add MQTT authentication and ACLs, TLS and a secret store.
+  \item Stages 1--3 of the scaling path are designed but not implemented or load-tested.
+\end{itemize}
+
+% =====================================================================
+\section{Conclusion}
+% =====================================================================
+
+The project shows that the five-status sensor model can be implemented on the TIG stack without Flux,
+and that the main obstacle to scaling such a system is per-sensor configuration rather than raw
+throughput. Moving all limits into PostgreSQL, and expressing the dashboard and alerts as repeated
+panels and multi-dimensional rules joined on \code{sensor\_id}, keeps the Grafana configuration
+constant as sensors are added. The one-folder-per-service layout and the small simulation package keep
+each concern replaceable and testable. End-to-end tests with injected faults confirmed the Critical,
+Offline and Faulty behaviour and uncovered two configuration defects, which were fixed.
+
+\printbibliography[heading=bibintoc, title={References}]
+
+\end{document}

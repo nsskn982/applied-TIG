@@ -1,0 +1,17 @@
+% Staged scaling path as a staircase; each step changes one layer.
+\begin{tikzpicture}[x=1cm, y=1cm,
+  step/.style={rectangle, rounded corners=5pt, draw=#1!70!black, fill=#1!16, line width=1pt,
+               text width=4.0cm, align=left, font=\scriptsize, anchor=south west, inner sep=5pt,
+               minimum height=1.9cm,
+               drop shadow={opacity=0.15, shadow xshift=0.6mm, shadow yshift=-0.6mm}}]
+  \node[step=cSim]    (s0) at (0, 0)     {\textbf{\small Stage 0}\hfill\colorbox{white}{\itshape this repo}\\[2pt] up to $\sim$100 sensors, 1 host\\ generic panels and rules\\ 1 series per sensor};
+  \node[step=cInflux] (s1) at (5.0, 1.0) {\textbf{\small Stage 1}\\[2pt] 100s--1000s of sensors\\ retention + Telegraf roll-ups\\ Grafana state in Postgres};
+  \node[step=cTel]    (s2) at (10.0, 2.0) {\textbf{\small Stage 2}\\[2pt] many hosts or sites\\ MQTT 5 \texttt{\$share} groups\\ N Telegraf, HA Grafana};
+  \node[step=cGraf]   (s3) at (15.0, 3.0){\textbf{\small Stage 3}\\[2pt] beyond one InfluxDB node\\ shard or replicate outputs\\ Kafka; InfluxDB 3};
+
+  \foreach \a/\b in {s0/s1, s1/s2, s2/s3}
+    \draw[flow=cFile] (\a.east) to[out=0, in=180] (\b.west);
+
+  \draw[-{Stealth[length=2.6mm]}, line width=1pt, draw=black!50] (0, -0.5) -- (19.5, -0.5)
+    node[pos=0.5, below, font=\scriptsize\sffamily, text=black!60] {sensors, sites and write rate grow \,$\longrightarrow$\, interfaces between layers stay the same};
+\end{tikzpicture}

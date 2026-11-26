@@ -1,0 +1,183 @@
+{
+  "uid": "sensors",
+  "title": "Sensor status",
+  "description": "Generic, metadata-driven dashboard: one Stat panel is repeated per sensor and gets its thresholds from PostgreSQL.",
+  "tags": ["tig", "sensors"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "refresh": "10s",
+  "time": { "from": "now-1h", "to": "now" },
+  "links": [
+    {
+      "title": "Sample day (24 Nov 2026)",
+      "type": "link",
+      "icon": "dashboard",
+      "url": "/d/sensors/sensor-status?from=1795478400000&to=1795564800000",
+      "targetBlank": false
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "sensor_id",
+        "label": "Sensor",
+        "type": "query",
+        "datasource": { "type": "grafana-postgresql-datasource", "uid": "metadata" },
+        "definition": "SELECT sensor_id FROM sensors WHERE active ORDER BY sensor_id",
+        "query": "SELECT sensor_id FROM sensors WHERE active ORDER BY sensor_id",
+        "refresh": 1,
+        "multi": true,
+        "includeAll": true,
+        "current": { "selected": true, "text": ["All"], "value": ["$__all"] },
+        "sort": 1
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "$sensor_id",
+      "description": "Latest reading in the last 5 min. Green < warn_max <= yellow < crit_max <= red; OFFLINE when nothing arrived for 5 min. Thresholds come from PostgreSQL via 'Config from query results': warn_max/crit_max become min/max, and percentage thresholds 0 % / 100 % land exactly on them.",
+      "gridPos": { "h": 5, "w": 24, "x": 0, "y": 0 },
+      "repeat": "sensor_id",
+      "repeatDirection": "h",
+      "maxPerRow": 6,
+      "datasource": { "type": "datasource", "uid": "-- Mixed --" },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "influxdb", "uid": "influxdb" },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT last(\"value\") FROM \"env\" WHERE time > now() - 5m AND \"sensor_id\" = '$sensor_id'",
+          "alias": "$sensor_id"
+        },
+        {
+          "refId": "B",
+          "datasource": { "type": "grafana-postgresql-datasource", "uid": "metadata" },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT warn_max, crit_max, grafana_unit FROM sensor_display WHERE sensor_id = '$sensor_id'"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "configFromData",
+          "options": {
+            "configRefId": "B",
+            "mappings": [
+              { "fieldName": "warn_max", "handlerKey": "min" },
+              { "fieldName": "crit_max", "handlerKey": "max" },
+              { "fieldName": "grafana_unit", "handlerKey": "unit" }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 1,
+          "noValue": "OFFLINE",
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "percentage",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "yellow", "value": 0 },
+              { "color": "red", "value": 100 }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "special",
+              "options": { "match": "null", "result": { "text": "OFFLINE", "color": "#8e8e8e", "index": 0 } }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Readings by sensor",
+      "description": "Log scale so degC, %RH and ppm share one axis readably.",
+      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 5 },
+      "datasource": { "type": "influxdb", "uid": "influxdb" },
+      "interval": "5s",
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT mean(\"value\") FROM \"env\" WHERE $timeFilter AND \"sensor_id\" =~ /^$sensor_id$/ GROUP BY time($__interval), \"sensor_id\" fill(null)",
+          "alias": "$tag_sensor_id"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "showPoints": "never",
+            "spanNulls": false,
+            "scaleDistribution": { "type": "log", "log": 10 }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": { "displayMode": "table", "placement": "right", "calcs": ["lastNotNull", "min", "max"] },
+        "tooltip": { "mode": "multi", "sort": "none" }
+      }
+    },
+    {
+      "id": 3,
+      "type": "table",
+      "title": "Sensor metadata (PostgreSQL)",
+      "gridPos": { "h": 8, "w": 16, "x": 0, "y": 15 },
+      "datasource": { "type": "grafana-postgresql-datasource", "uid": "metadata" },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT sensor_id, location, type, unit, model, normal_min, normal_max, warn_max, crit_max, range_min, range_max, active FROM sensors ORDER BY sensor_id"
+        }
+      ],
+      "fieldConfig": { "defaults": {}, "overrides": [] },
+      "options": { "showHeader": true, "cellHeight": "sm" }
+    },
+    {
+      "id": 4,
+      "type": "alertlist",
+      "title": "Active alerts (Critical, Offline, Faulty)",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 15 },
+      "options": {
+        "viewMode": "list",
+        "groupMode": "default",
+        "groupBy": [],
+        "maxItems": 20,
+        "sortOrder": 1,
+        "dashboardAlerts": false,
+        "alertName": "",
+        "alertInstanceLabelFilter": "",
+        "showInstances": true,
+        "stateFilter": { "firing": true, "pending": true, "noData": true, "error": true, "normal": false }
+      }
+    }
+  ]
+}

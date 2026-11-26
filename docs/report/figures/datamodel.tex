@@ -1,0 +1,30 @@
+% Time series in InfluxDB, static facts in PostgreSQL, joined on sensor_id.
+\begin{tikzpicture}[x=1cm, y=1cm]
+  \node[card=cInflux, inner sep=6pt] (ts) at (0, 0) {%
+    {\sffamily\bfseries\color{cInflux!70!black} InfluxDB \textperiodcentered{} measurement \texttt{env}}\\[4pt]
+    \scriptsize
+    \begin{tabular}{@{}l>{\columncolor{cTel!22}}cr@{}}
+      \textbf{time} & \textbf{sensor\_id} & \textbf{value} \\
+      11:42:02 & S001 & 21.91 \\
+      11:42:02 & S002 & 48.56 \\
+      11:42:02 & S005 & 866.6 \\
+      11:42:07 & S001 & 21.93 \\
+      \multicolumn{3}{c}{\ldots}
+    \end{tabular}\\[4pt]
+    {\scriptsize\itshape changes every 5\,s \,\textperiodcentered\, 1 series per sensor}};
+
+  \node[card=cPg, inner sep=6pt, right=2.4cm of ts] (md) {%
+    {\sffamily\bfseries\color{cPg!70!black} PostgreSQL \textperiodcentered{} table \texttt{sensors}}\\[4pt]
+    \scriptsize
+    \begin{tabular}{@{}>{\columncolor{cTel!22}}clcccc@{}}
+      \textbf{sensor\_id} & \textbf{location} & \textbf{warn} & \textbf{crit} & \textbf{min} & \textbf{max} \\
+      S001 & Lab A & 26 & 30 & $-40$ & 80 \\
+      S002 & Lab A & 60 & 70 & 0 & 100 \\
+      S005 & Lab B & 1000 & 1500 & 0 & 5000 \\
+      \multicolumn{6}{c}{\ldots}
+    \end{tabular}\\[4pt]
+    {\scriptsize\itshape changes rarely \,\textperiodcentered\, 1 row per sensor}};
+
+  \draw[{Stealth[length=2.6mm]}-{Stealth[length=2.6mm]}, line width=1.4pt, draw=cTel!80!black]
+    (ts.east) -- node[pill=cTel!85!black, above=4pt] {sensor\_id} node[lbl, below=4pt] {Grafana joins} (md.west);
+\end{tikzpicture}

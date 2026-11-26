@@ -1,0 +1,45 @@
+% Offline detection for S003: per-minute counts with fill(0) and their 5-minute moving average.
+% Minute 0 = the minute after the last reading; the simulator sends 12 readings per minute.
+\begin{tikzpicture}[x=0.8cm, y=0.17cm]
+  \def\counts{12,12,12,12,12,12,0,0,0,0,0,0,0,0}
+  \def\avgs{12,12,12,12,12,12,9.6,7.2,4.8,2.4,0,0,0,0}
+
+  % background phases with headings above the plot
+  \fill[sOK!12]   (-6.5, 0) rectangle (-0.5, 16);
+  \fill[sOff!18]  (-0.5, 0) rectangle (3.5, 16);
+  \fill[sCrit!12] (3.5, 0)  rectangle (7.5, 16);
+  \node[pill=sOK!75!black]   at (-3.5, 17.8) {sending};
+  \node[pill=sOff!90!black]  at (1.5, 17.8)  {silent, not yet alerted};
+  \node[pill=sCrit!85!black] at (5.5, 17.8)  {OFFLINE alert};
+
+  % bars: readings per minute (grey stubs = fill(0))
+  \foreach \c [count=\i from 0] in \counts {
+    \pgfmathsetmacro{\m}{\i-6}
+    \ifdim\c pt>0pt
+      \fill[cInflux!70, rounded corners=1pt] (\m-0.32, 0) rectangle (\m+0.32, \c);
+    \else
+      \fill[cFile!70] (\m-0.32, 0) rectangle (\m+0.32, 0.5);
+    \fi
+  }
+
+  % 5-minute moving average
+  \draw[line width=1.6pt, draw=cGraf, line join=round]
+    plot coordinates {(-6,12) (-5,12) (-4,12) (-3,12) (-2,12) (-1,12) (0,9.6) (1,7.2) (2,4.8) (3,2.4) (4,0) (5,0) (6,0) (7,0)};
+  \foreach \a [count=\i from 0] in \avgs {
+    \pgfmathsetmacro{\m}{\i-6}
+    \fill[white, draw=cGraf, line width=1pt] (\m, \a) circle (2.4pt);
+  }
+
+  % axes
+  \draw[-{Stealth[length=2.4mm]}, line width=0.9pt] (-6.6, 0) -- (7.9, 0) node[right, font=\scriptsize] {minute};
+  \foreach \m in {-6,...,7} \node[below, font=\scriptsize] at (\m, 0) {\m};
+  \draw[line width=0.6pt] (-6.6, 0) -- (-6.6, 16);
+  \foreach \y in {0,6,12} \draw (-6.6, \y) -- (-6.75, \y) node[left, font=\scriptsize] {\y};
+  \node[rotate=90, font=\scriptsize] at (-7.7, 8) {readings / min};
+
+  % annotations
+  \draw[-{Stealth}, line width=0.8pt] (-3.0, 14.5) node[lbl, left] {last reading} -- (-1.15, 12.6);
+  \draw[-{Stealth}, line width=0.8pt, draw=cGraf] (2.4, 12.5) node[lbl, above, text=cGraf!80!black] {moving\_average(count, 5)} -- (2.05, 5.6);
+  \draw[-{Stealth}, line width=0.8pt] (6.9, 11.0) node[lbl, above, align=center] {\texttt{fill(0)}: empty\\minutes count as 0} -- (7.0, 1.0);
+  \node[card=sCrit, anchor=west, font=\scriptsize] at (3.7, 5.0) {average $= 0$ $\Rightarrow$ alert};
+\end{tikzpicture}

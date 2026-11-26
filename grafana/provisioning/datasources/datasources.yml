@@ -1,0 +1,30 @@
+# Fixed uids let dashboards and alert rules reference datasources without lookups.
+apiVersion: 1
+
+datasources:
+  - name: InfluxDB
+    uid: influxdb
+    type: influxdb
+    access: proxy
+    url: http://influxdb:8086
+    isDefault: true
+    jsonData:
+      # InfluxQL (not Flux): queries go to the DBRP mapping created in influxdb/init/init.sh.
+      dbName: ${INFLUX_V1_DB}
+      httpMode: GET
+      httpHeaderName1: Authorization
+    secureJsonData:
+      httpHeaderValue1: Token ${INFLUX_TOKEN}
+
+  - name: Metadata
+    uid: metadata
+    type: grafana-postgresql-datasource
+    access: proxy
+    url: postgres:5432
+    user: ${POSTGRES_USER}
+    jsonData:
+      database: ${POSTGRES_DB}
+      sslmode: disable
+      postgresVersion: 1600
+    secureJsonData:
+      password: ${POSTGRES_PASSWORD}

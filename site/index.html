@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Applied TIG: live sensor monitoring</title>
+  <meta name="description" content="Telegraf, InfluxDB and Grafana sensor monitoring with OK, Warning, Critical, Offline and Faulty status, no Flux.">
+  <link rel="stylesheet" href="style.css">
+  <script src="config.js"></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="hero">
+    <div class="wrap">
+      <p class="eyebrow">Telegraf &middot; InfluxDB &middot; Grafana &middot; PostgreSQL</p>
+      <h1>Live sensor monitoring with the TIG stack</h1>
+      <p class="lead">Five laboratory sensors stream readings over MQTT. Grafana classifies each one as
+        <span class="chip ok">OK</span> <span class="chip warn">Warning</span> <span class="chip crit">Critical</span>
+        <span class="chip off">Offline</span> or <span class="chip fault">Faulty</span>, using thresholds stored in PostgreSQL
+        and no Flux.</p>
+      <nav class="actions">
+        <a class="btn primary" id="open-dashboard" href="#live" hidden>Open live dashboard &nearr;</a>
+        <a class="btn" href="report.pdf">Read the report (PDF)</a>
+        <a class="btn" id="repo-link" href="#">Source on GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section id="live">
+      <h2>Live dashboard</h2>
+      <a id="dashboard-card" class="live-card" href="#" target="_blank" rel="noopener" hidden>
+        <span class="pulse" aria-hidden="true"></span>
+        <span class="live-text">
+          <b>Open the live Grafana dashboard &nearr;</b>
+          <span>Hosted on Grafana Cloud &middot; updates every few seconds &middot; no login needed</span>
+        </span>
+      </a>
+      <div id="dashboard-frame" class="frame" hidden>
+        <iframe id="dashboard" title="Grafana sensor dashboard" loading="lazy"
+                referrerpolicy="no-referrer"></iframe>
+      </div>
+      <p id="frame-note" class="note" hidden>
+        The dashboard is served by Grafana Cloud and refreshes on its own. If the frame stays blank, Grafana Cloud
+        doesn't allow embedding on this plan; use <a id="frame-fallback" href="#">Open live dashboard</a> instead.
+      </p>
+      <div id="not-configured" class="callout" hidden>
+        <strong>The live dashboard isn't connected yet.</strong>
+        Publish it to Grafana Cloud (README, section "Public dashboard"), then put the shared link into
+        <code>site/config.js</code>. Until then, run it locally with <code>docker compose up -d</code> and
+        open <code>http://localhost:3000</code>.
+      </div>
+    </section>
+
+    <section>
+      <h2>Status rules</h2>
+      <div class="status-grid">
+        <div class="status ok"><b>OK</b><span>value below <code>warn_max</code></span></div>
+        <div class="status warn"><b>Warning</b><span>value &ge; <code>warn_max</code></span></div>
+        <div class="status crit"><b>Critical</b><span>value &ge; <code>crit_max</code> &middot; alert</span></div>
+        <div class="status off"><b>Offline</b><span>no reading for 5&nbsp;min &middot; alert</span></div>
+        <div class="status fault"><b>Faulty</b><span>outside sensor range or unchanged 30&nbsp;min &middot; alert</span></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>How it works</h2>
+      <div id="figures" class="figures"></div>
+    </section>
+
+    <section>
+      <h2>Run it yourself</h2>
+<pre><code>git clone <span id="clone-url">https://github.com/nsskn982/applied-TIG</span>
+cd applied-TIG
+docker compose up -d                 # Grafana at http://localhost:3000 (admin / admin)
+pip install -r requirements.txt
+python simulate_mqtt.py              # live data; try --dead S003 or --spike S001</code></pre>
+    </section>
+  </main>
+
+  <footer class="wrap">
+    University demonstration project. Sensor data is simulated.
+  </footer>
+</body>
+</html>

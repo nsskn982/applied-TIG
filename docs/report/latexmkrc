@@ -1,0 +1,3 @@
+# latexmk -pdf report.tex  -> pdfLaTeX + biber (biblatex), rerun until references settle
+$pdf_mode = 1;
+$bibtex_use = 2;

@@ -1,0 +1,60 @@
+/* Colours match the report's diagrams (docs/report/figures/styles.tex). */
+:root {
+  --ok: #2ecc71; --warn: #f1c40f; --crit: #e74c3c; --off: #95a5a6; --fault: #d35400;
+  --mqtt: #2e86de; --influx: #27ae60; --pg: #8e44ad; --grafana: #e74c3c;
+  --ink: #1d2733; --muted: #5b6672; --line: #e3e7eb; --bg: #f6f8fa; --card: #ffffff;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 0 20px; }
+a { color: var(--mqtt); }
+code { font: 0.9em ui-monospace, SFMono-Regular, Consolas, monospace; background: #eef1f4; padding: 1px 5px; border-radius: 4px; }
+
+.hero { background: linear-gradient(135deg, #16324f 0%, #1f4e79 55%, #2e86de 100%); color: #fff; padding: 56px 0 44px; }
+.eyebrow { text-transform: uppercase; letter-spacing: .12em; font-size: 13px; opacity: .8; margin: 0 0 8px; }
+.hero h1 { font-size: clamp(28px, 4vw, 42px); line-height: 1.15; margin: 0 0 14px; }
+.lead { max-width: 760px; font-size: 18px; opacity: .95; margin: 0 0 24px; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.btn { display: inline-block; padding: 10px 18px; border-radius: 8px; text-decoration: none; font-weight: 600;
+       color: #fff; border: 1px solid rgba(255,255,255,.5); }
+.btn:hover { background: rgba(255,255,255,.12); }
+.btn.primary { background: #fff; color: #1f4e79; border-color: #fff; }
+
+.chip { display: inline-block; padding: 0 9px; border-radius: 999px; font-size: 14px; font-weight: 700; color: #fff; }
+.chip.ok { background: var(--ok); } .chip.warn { background: var(--warn); color: #3d3200; }
+.chip.crit { background: var(--crit); } .chip.off { background: var(--off); } .chip.fault { background: var(--fault); }
+
+section { margin: 44px 0; }
+h2 { font-size: 24px; margin: 0 0 16px; }
+
+.frame { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
+         box-shadow: 0 4px 18px rgba(16, 38, 64, .08); }
+.frame iframe { display: block; width: 100%; height: 820px; border: 0; }
+.note { color: var(--muted); font-size: 14px; }
+.live-card { display: flex; align-items: center; gap: 18px; padding: 22px 24px; border-radius: 12px; text-decoration: none;
+             color: var(--ink); background: var(--card); border: 1px solid var(--line); border-left: 6px solid var(--grafana);
+             box-shadow: 0 4px 18px rgba(16, 38, 64, .08); transition: transform .15s ease, box-shadow .15s ease; }
+.live-card:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(16, 38, 64, .14); }
+.live-text b { display: block; font-size: 19px; color: var(--grafana); }
+.live-text span { color: var(--muted); font-size: 14px; }
+.pulse { flex: none; width: 14px; height: 14px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 0 rgba(46, 204, 113, .6);
+         animation: pulse 1.8s infinite; }
+@keyframes pulse { to { box-shadow: 0 0 0 14px rgba(46, 204, 113, 0); } }
+@media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
+.callout { background: #fff8e1; border: 1px solid #f3d27a; border-left: 5px solid var(--warn); border-radius: 8px; padding: 14px 18px; }
+
+.status-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.status { background: var(--card); border: 1px solid var(--line); border-top: 6px solid; border-radius: 10px; padding: 12px 14px; }
+.status b { display: block; font-size: 17px; }
+.status span { color: var(--muted); font-size: 14px; }
+.status.ok { border-top-color: var(--ok); } .status.warn { border-top-color: var(--warn); }
+.status.crit { border-top-color: var(--crit); } .status.off { border-top-color: var(--off); } .status.fault { border-top-color: var(--fault); }
+
+.figures { display: grid; gap: 22px; }
+figure { margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+figure img { display: block; width: 100%; height: auto; }
+figcaption { color: var(--muted); font-size: 14px; margin-top: 8px; }
+
+pre { background: #1d2733; color: #e8edf2; padding: 16px 18px; border-radius: 10px; overflow-x: auto; font-size: 14px; }
+pre code { background: none; padding: 0; color: inherit; }
+footer { color: var(--muted); font-size: 14px; padding: 24px 20px 40px; border-top: 1px solid var(--line); }

@@ -1,0 +1,29 @@
+services:
+  influxdb:
+    image: ${INFLUXDB_IMAGE}
+    ports:
+      - "8086:8086"
+    environment:
+      # The image's first-run setup creates org, bucket and token from these.
+      DOCKER_INFLUXDB_INIT_MODE: setup
+      DOCKER_INFLUXDB_INIT_USERNAME: ${INFLUX_ADMIN_USER}
+      DOCKER_INFLUXDB_INIT_PASSWORD: ${INFLUX_ADMIN_PASSWORD}
+      DOCKER_INFLUXDB_INIT_ORG: ${INFLUX_ORG}
+      DOCKER_INFLUXDB_INIT_BUCKET: ${INFLUX_BUCKET}
+      DOCKER_INFLUXDB_INIT_RETENTION: ${INFLUX_RETENTION}
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: ${INFLUX_TOKEN}
+      INFLUX_V1_DB: ${INFLUX_V1_DB}
+      INFLUX_V1_RP: ${INFLUX_V1_RP}
+    volumes:
+      - influxdb-data:/var/lib/influxdb2
+      - ./init:/docker-entrypoint-initdb.d:ro
+      - ../data/sensor_data.lp:/sample/sensor_data.lp:ro
+    healthcheck:
+      # Port 8086 only answers once first-run setup and init scripts are done.
+      test: ["CMD", "influx", "ping"]
+      interval: 5s
+      retries: 30
+    restart: unless-stopped
+
+volumes:
+  influxdb-data:

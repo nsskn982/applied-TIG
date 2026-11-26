@@ -1,0 +1,53 @@
+% How warn_max/crit_max become min/max, and percentage thresholds land on them.
+% Scale: value axis for S001, 14 degC .. 34 degC mapped to 0 .. 14 cm.
+\begin{tikzpicture}[x=0.7cm, y=1cm]
+  \def\vmin{14} \def\w{26} \def\c{30} \def\vmax{34}
+  \pgfmathsetmacro{\xw}{\w-\vmin} \pgfmathsetmacro{\xc}{\c-\vmin} \pgfmathsetmacro{\xe}{\vmax-\vmin}
+
+  % coloured bands
+  \fill[sOK!55,   rounded corners=3pt] (0, 0) rectangle (\xw, 0.7);
+  \fill[sWarn!75] (\xw, 0) rectangle (\xc, 0.7);
+  \fill[sCrit!70, rounded corners=3pt] (\xc, 0) rectangle (\xe, 0.7);
+  \node[font=\small\sffamily\bfseries, text=sOK!35!black]   at (\xw/2, 0.35) {OK};
+  \node[font=\small\sffamily\bfseries, text=sWarn!35!black] at ({(\xw+\xc)/2}, 0.35) {WARNING};
+  \node[font=\small\sffamily\bfseries, text=white]          at ({(\xc+\xe)/2}, 0.35) {CRITICAL};
+
+  % value axis
+  \draw[-{Stealth[length=2.5mm]}, line width=0.9pt] (0, -0.15) -- (\xe+0.6, -0.15) node[right, font=\scriptsize] {$v$ ($^\circ$C)};
+  \foreach \t in {14,18,22,26,30,34} {
+    \pgfmathsetmacro{\xt}{\t-\vmin}
+    \draw (\xt, -0.15) -- (\xt, -0.27) node[below, font=\scriptsize] {\t};
+  }
+
+  % percentage axis
+  \draw[line width=0.9pt, draw=cGraf!70!black] (0, -1.25) -- (\xe, -1.25);
+  \node[left, font=\scriptsize\sffamily, text=cGraf!70!black] at (0, -1.25) {$p$};
+  \foreach \t/\lab in {14/$-300\%$, 22/$-100\%$, 26/$0\%$, 30/$100\%$, 34/$200\%$} {
+    \pgfmathsetmacro{\xt}{\t-\vmin}
+    \draw[draw=cGraf!70!black] (\xt, -1.19) -- (\xt, -1.31) node[below, font=\scriptsize, text=cGraf!70!black] {\lab};
+  }
+
+  % limit markers from PostgreSQL
+  \foreach \xx/\name/\role/\anc in {\xw/warn\_max = 26/min/south east, \xc/crit\_max = 30/max/south west} {
+    \draw[densely dashed, line width=0.9pt, draw=cPg!80!black] (\xx, -1.25) -- (\xx, 1.35);
+    \node[pill=cPg!85!black, anchor=\anc] at (\xx, 1.35) {\name\ $\rightarrow$ \role};
+  }
+
+  % example readings
+  \foreach \v/\col in {21.9/sOK, 28.0/sWarn} {
+    \pgfmathsetmacro{\xv}{\v-\vmin}
+    \fill[\col!50!black] (\xv, 0.7) circle (2.6pt);
+    \node[above, font=\scriptsize] at (\xv, 0.78) {$v=\v$};
+  }
+  \draw[-{Stealth}, line width=1pt, draw=sCrit!60!black] (\xe-0.8, 0.95) -- (\xe+0.6, 0.95)
+     node[right, font=\scriptsize] {$v=150$};
+
+  % formula and legend, under the axes so the figure stays narrow (and is not scaled down)
+  \node[card=cGraf, anchor=north, align=center] at (\xe/2, -2.15) {%
+    {\sffamily\bfseries\color{cGraf!70!black} Percentage thresholds:}\quad
+    $p = 100\cdot\dfrac{v-\text{min}}{\text{max}-\text{min}}$\qquad
+    \tikz\fill[sOK] (0,0) rectangle (0.25,0.18);~base\quad
+    \tikz\fill[sWarn] (0,0) rectangle (0.25,0.18);~$p\geq 0\%$\quad
+    \tikz\fill[sCrit] (0,0) rectangle (0.25,0.18);~$p\geq 100\%$\\[3pt]
+    no reading in the last 5\,min $\Rightarrow$ \colorbox{sOff!45}{\textsf{OFFLINE}}};
+\end{tikzpicture}

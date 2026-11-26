@@ -1,0 +1,3 @@
+paho-mqtt==2.1.0
+# only for cloud/grafana_cloud_publish.py (reads the alert-rule YAML)
+PyYAML==6.0.2

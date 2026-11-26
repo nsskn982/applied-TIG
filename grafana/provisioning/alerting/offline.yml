@@ -1,0 +1,40 @@
+# A multi-dimensional rule can't alert on a series that is simply absent (it just resolves).
+# So we look back 24 h, where the sensor still has a series, and count readings per minute
+# with fill(0): a 5-minute moving average of 0 means nothing arrived for 5 minutes.
+# Limitation: a sensor silent for more than 24 h drops out of the window and stops alerting.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: offline
+    folder: Sensors
+    interval: 1m
+    rules:
+      - uid: sensor-offline
+        title: Sensor offline
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 86400, to: 0 }
+            datasourceUid: influxdb
+            model:
+              refId: A
+              rawQuery: true
+              resultFormat: time_series
+              query: SELECT moving_average(count("value"), 5) FROM "env" WHERE $timeFilter GROUP BY time(1m), "sensor_id" fill(0)
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last, settings: { mode: dropNN } }
+          # Exactly zero: a slow-but-alive sensor (e.g. one reading per 5 min) must not count as offline.
+          - refId: C
+            datasourceUid: __expr__
+            model: { refId: C, type: math, expression: "$B == 0" }
+        # No data at all for 24 h means every sensor is offline.
+        noDataState: Alerting
+        execErrState: Error
+        for: 0s
+        labels:
+          status: offline
+          severity: warning
+        annotations:
+          summary: "{{ $labels.sensor_id }} is OFFLINE (no data for 5 min)"

@@ -1,0 +1,46 @@
+# One multi-dimensional rule covers every sensor: InfluxDB returns one series per sensor_id,
+# PostgreSQL returns one crit_max per sensor_id, and the Math expression pairs them by label.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: critical
+    folder: Sensors
+    interval: 1m
+    rules:
+      - uid: sensor-critical
+        title: Sensor critical
+        condition: D
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: influxdb
+            model:
+              refId: A
+              rawQuery: true
+              resultFormat: time_series
+              query: SELECT last("value") FROM "env" WHERE $timeFilter GROUP BY "sensor_id"
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last, settings: { mode: dropNN } }
+          - refId: C
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: metadata
+            model:
+              refId: C
+              rawQuery: true
+              editorMode: code
+              format: table
+              rawSql: SELECT sensor_id, crit_max FROM sensors WHERE active
+          - refId: D
+            datasourceUid: __expr__
+            model: { refId: D, type: math, expression: "$B >= $C" }
+        # A silent sensor is the Offline rule's job, not this one's.
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        labels:
+          status: critical
+          severity: critical
+        annotations:
+          summary: "{{ $labels.sensor_id }} is CRITICAL ({{ $values.B }})"
