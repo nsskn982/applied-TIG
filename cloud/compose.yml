@@ -1,29 +1,10 @@
-# Optional "cloud" profile: mirrors the live readings to InfluxDB Cloud and lets Grafana Cloud reach
-# the local PostgreSQL. Nothing here starts with a plain `docker compose up`; use:
+# Optional "cloud" profile: lets Grafana Cloud query the LOCAL InfluxDB and PostgreSQL, so a public
+# Grafana Cloud dashboard shows exactly the data on this PC. Nothing is copied to another database.
 #     docker compose --profile cloud up -d
 # Secrets live in cloud/.env.cloud (git-ignored); copy cloud/.env.cloud.example to create it.
 services:
-  telegraf-cloud:
-    profiles: [cloud]
-    image: ${TELEGRAF_IMAGE}
-    # Reuses the local agent settings and MQTT input unchanged; only the output differs.
-    command: ["telegraf", "--config", "/etc/telegraf/telegraf.conf", "--config-directory", "/etc/telegraf/telegraf.d"]
-    environment:
-      MQTT_URL: tcp://mosquitto:1883
-    env_file:
-      - path: .env.cloud
-        required: false
-    volumes:
-      - ../telegraf/telegraf.conf:/etc/telegraf/telegraf.conf:ro
-      - ../telegraf/telegraf.d/input_mqtt.conf:/etc/telegraf/telegraf.d/input_mqtt.conf:ro
-      - ./telegraf.d/output_influxdb_cloud.conf:/etc/telegraf/telegraf.d/output_influxdb_cloud.conf:ro
-    depends_on:
-      mosquitto:
-        condition: service_started
-    restart: unless-stopped
-
-  # Grafana Cloud's Private Data Source Connect agent: an outbound SSH tunnel, so Grafana Cloud can
-  # query postgres:5432 on this Docker network without opening any port to the internet.
+  # Grafana Cloud's Private Data Source Connect agent: an OUTBOUND SSH tunnel, so Grafana Cloud can
+  # reach influxdb:8086 and postgres:5432 on this Docker network without opening any port to the internet.
   pdc-agent:
     profiles: [cloud]
     image: ${PDC_AGENT_IMAGE}
@@ -31,6 +12,8 @@ services:
       - path: .env.cloud
         required: false
     depends_on:
+      influxdb:
+        condition: service_healthy
       postgres:
         condition: service_healthy
     restart: unless-stopped

@@ -24,7 +24,7 @@ def load_env(path: Path = ENV_FILE) -> dict[str, str]:
             if line and not line.startswith("#") and "=" in line:
                 key, _, value = line.partition("=")
                 values[key.strip()] = value.strip().strip('"').strip("'")
-    values.update({k: v for k, v in os.environ.items() if k in values or k.startswith(("INFLUX_CLOUD_", "GRAFANA_CLOUD_"))})
+    values.update({k: v for k, v in os.environ.items() if k in values or k.startswith(("GCLOUD_", "GRAFANA_CLOUD_"))})
     return values
 
 

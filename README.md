@@ -33,6 +33,11 @@ Use its *Sample day (24 Nov 2026)* link to see the historical data.
 
 Reset everything: `docker compose down -v`.
 
+**After a PC restart (Windows):** double-click `restart.cmd`, or run `.\restart.ps1`. It starts Docker
+Desktop if needed, brings up the stack (plus the Grafana Cloud tunnel when `cloud/.env.cloud` exists),
+waits for the databases, and restarts the simulator in its own window. It's safe to run at any time.
+Options: `-NoCloud`, `-NoSimulator`, `-SimArgs "--dead S003"`.
+
 ## Project layout
 
 Each service owns one folder with its `compose.yml` and config. The root `docker-compose.yml` only
@@ -58,8 +63,9 @@ tig_sim/                      # Python package used by both CLIs
   faults.py                   #   dead / stuck / spike
   formats.py                  #   line protocol + CSV encoders
   publisher.py                #   MQTT (the only module that needs paho-mqtt)
-cloud/                        # optional: Grafana Cloud / InfluxDB Cloud ("cloud" profile + scripts)
+cloud/                        # optional: Grafana Cloud tunnel ("cloud" profile) + publish script
 site/                         # GitHub Pages site (deployed by .github/workflows/pages.yml)
+restart.ps1 / restart.cmd     # bring everything back up after a PC restart (Windows)
 simulate_mqtt.py              # CLI: live data + fault injection
 generate_sample_data.py       # CLI: rebuild data/sensor_data.*
 tests/                        # python -m unittest discover tests
@@ -149,48 +155,47 @@ GitHub Pages only hosts static files, so Grafana itself runs on **Grafana Cloud*
 (`site/`) presents the project and links to the public dashboard.
 
 ```
-your PC:  simulator → Mosquitto → telegraf ──────────→ local InfluxDB → local Grafana
-                                └→ telegraf-cloud ───→ InfluxDB Cloud ──┐
-          PostgreSQL ← pdc-agent (outbound tunnel) ←────────────────────┤
-                                                                         Grafana Cloud → public link
-GitHub Pages (site/) ─────────────── "Open the live dashboard" ─────────┘
+your PC:  simulator → Mosquitto → Telegraf → InfluxDB ──┐
+                                             PostgreSQL ─┤← pdc-agent: outbound tunnel, no open ports
+                                                         ↓
+                                                   Grafana Cloud ──→ public link
+GitHub Pages (site/) ──────── "Open the live dashboard" ───┘
 ```
 
-Only the readings are copied to the cloud. PostgreSQL stays on your PC, and Grafana Cloud reaches it
-through the *Private Data Source Connect* agent, an outbound tunnel with no open ports. The dashboard is
-live while your stack and simulator are running.
+Nothing is copied to a cloud database. Grafana Cloud queries **your local InfluxDB and PostgreSQL**
+through Grafana's *Private Data Source Connect* (PDC) agent, which opens an outbound tunnel from your PC.
+Only a Grafana Cloud account is needed, and its free tier is enough. The public dashboard is live while
+your PC, the Docker stack and the simulator are running.
 
-**One-time setup** (free plans of both services are enough):
+**One-time setup:**
 
-1. **Accounts.** Sign up at [InfluxDB Cloud](https://cloud2.influxdata.com/signup) and
-   [Grafana Cloud](https://grafana.com/auth/sign-up).
-2. **Secrets file.** Copy `cloud/.env.cloud.example` to `cloud/.env.cloud` (it's git-ignored) and fill in
-   the InfluxDB Cloud URL, an API token and your organisation.
-3. **InfluxDB Cloud.** This creates the bucket and DBRP mapping and loads the sample day:
-   ```bash
-   python cloud/influx_cloud_setup.py
-   ```
-4. **Private Data Source Connect.** In Grafana Cloud, go to *Connections → Private data source connections →
-   Add new*. Copy the token, cluster and hosted-Grafana ID into `cloud/.env.cloud`. Then start the cloud
-   services (`telegraf-cloud` and `pdc-agent`):
+1. **Account.** Sign up at [Grafana Cloud](https://grafana.com/auth/sign-up) (free tier).
+2. **Secrets file.** Copy `cloud/.env.cloud.example` to `cloud/.env.cloud` (it's git-ignored).
+3. **Tunnel (PDC).** In Grafana Cloud, go to *Connections → Private data source connections → Add new
+   connection*. Copy the signing token, cluster and hosted-Grafana ID into `cloud/.env.cloud`, then start
+   the agent next to the stack:
    ```bash
    docker compose --profile cloud up -d
+   docker compose logs pdc-agent        # should report that it connected
    ```
-5. **Data sources in Grafana Cloud** (*Connections → Data sources → Add*):
-   - **InfluxDB Cloud:** type *InfluxDB*, query language *InfluxQL*, URL = your InfluxDB Cloud URL, custom
-     HTTP header `Authorization` = `Token <your token>`, database `sensors`, HTTP method `GET`.
+4. **Data sources in Grafana Cloud** (*Connections → Data sources → Add new data source*). For both, set
+   *Private data source connect* to your network:
+   - **InfluxDB:** type *InfluxDB*, query language *InfluxQL*, URL `http://influxdb:8086`, custom HTTP
+     header `Authorization` = `Token my-super-secret-token`, database `sensors`, HTTP method `GET`.
    - **Metadata:** type *PostgreSQL*, host `postgres:5432`, database `meta`, user `postgres`, password `pass`,
-     TLS *disable*, and under *Private data source connect* pick your network.
-6. **Publish the dashboard and alert rules.** Create a service account with role *Admin* and a token, put it
+     TLS/SSL mode *disable*.
+
+   The host names `influxdb` and `postgres` work because the agent runs on the same Docker network.
+5. **Publish the dashboard and alert rules.** Create a service account with role *Admin* and a token, put it
    and your stack URL into `cloud/.env.cloud`, then run:
    ```bash
    python cloud/grafana_cloud_publish.py      # --dry-run builds the JSON without uploading
    ```
    This generates a variable-free copy of the dashboard (one tile per sensor in `config/sensors.csv`),
    because externally shared dashboards don't support template variables.
-7. **Share it.** Open the dashboard, then *Share → Share externally → Anyone with the link*. Copy the
+6. **Share it.** Open the dashboard, then *Share → Share externally → Anyone with the link*. Copy the
    link into `site/config.js` (`grafanaPublicUrl`).
-8. **GitHub Pages.** In the repository, go to *Settings → Pages → Source: GitHub Actions*, then commit and
+7. **GitHub Pages.** In the repository, go to *Settings → Pages → Source: GitHub Actions*, then commit and
    push. `.github/workflows/pages.yml` publishes the site and the report to
    `https://nsskn982.github.io/applied-TIG/`.
 
@@ -198,12 +203,11 @@ live while your stack and simulator are running.
 - Anyone with the link can see the readings and metadata, so don't share real sensitive data.
 - Grafana Cloud normally blocks embedding in other sites (`X-Frame-Options: deny`), so the site links to
   the dashboard. If your plan allows embedding, set `embed: true` in `site/config.js`.
-- The free InfluxDB Cloud plan keeps 30 days of data, so the 24 Nov sample day expires after that.
-- Steps 6–7 were tested against a local Grafana 11.3 standing in for Grafana Cloud: the publish
+- Grafana Cloud holds the local database credentials (the demo ones from `.env`). The tunnel only lets
+  it reach the hosts you name in the data sources.
+- Steps 5–6 were tested against a local Grafana 11.3 standing in for Grafana Cloud: the publish
   completed, all four alert rules were healthy, and the shared dashboard served InfluxDB and PostgreSQL
-  data to anonymous viewers. The real Grafana Cloud and InfluxDB Cloud accounts were not tested. In
-  particular, check that the Offline rule's `moving_average(... fill(0))` is supported by InfluxDB
-  Cloud's InfluxQL.
+  data to anonymous viewers.
 
 ## Report
 
