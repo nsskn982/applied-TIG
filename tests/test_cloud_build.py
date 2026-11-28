@@ -28,13 +28,26 @@ class ExpandForPublicTest(unittest.TestCase):
         self.assertNotIn("$sensor_id", text)
         self.assertIn("$tag_sensor_id", text)  # alias pattern of the time series must survive
 
-    def test_one_stat_panel_per_sensor(self):
-        stats = [p for p in self.public["panels"] if p["type"] == "stat"]
-        self.assertEqual(len(stats), len(self.sensors))
-        for panel, sensor in zip(stats, self.sensors):
-            self.assertNotIn("repeat", panel)
-            self.assertIn(f"'{sensor.sensor_id}'", panel["targets"][0]["query"])
-            self.assertIn(f"'{sensor.sensor_id}'", panel["targets"][1]["rawSql"])
+    def test_every_repeated_panel_becomes_one_panel_per_sensor(self):
+        repeated = [p for p in local_dashboard()["panels"] if p.get("repeat") == "sensor_id"]
+        self.assertGreaterEqual(len(repeated), 2)  # status tiles and per-sensor trends
+        for template in repeated:
+            copies = [p for p in self.public["panels"] if p["id"] // 100 == template["id"]]
+            self.assertEqual(len(copies), len(self.sensors), template["type"])
+            for panel, sensor in zip(copies, self.sensors):
+                self.assertNotIn("repeat", panel)
+                self.assertEqual(panel["type"], template["type"])
+                self.assertIn(f"'{sensor.sensor_id}'", panel["targets"][0]["query"])
+                self.assertIn(f"'{sensor.sensor_id}'", panel["targets"][1]["rawSql"])
+
+    def test_rows_are_full_width(self):
+        rows = {}
+        for p in self.public["panels"]:
+            g = p["gridPos"]
+            rows.setdefault(g["y"], 0)
+            rows[g["y"]] += g["w"]
+        for y, width in rows.items():
+            self.assertEqual(width, 24, f"row at y={y} is {width} columns wide")
 
     def test_alert_list_removed_and_layout_does_not_overlap(self):
         self.assertFalse([p for p in self.public["panels"] if p["type"] == "alertlist"])

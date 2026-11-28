@@ -13,7 +13,6 @@ import json
 
 LOCAL_INFLUX_UID = "influxdb"
 LOCAL_META_UID = "metadata"
-STAT_ROW_HEIGHT = 5
 MAX_PER_ROW = 6
 
 
@@ -24,40 +23,63 @@ def _replace_in_targets(panel: dict, old: str, new: str) -> None:
                 target[key] = target[key].replace(old, new)
 
 
-def expand_for_public(dashboard: dict, sensors: list) -> dict:
-    """Variable-free copy of the dashboard: one Stat panel per sensor, no alert-list panel."""
-    dash = copy.deepcopy(dashboard)
-    dash["templating"] = {"list": []}
-    dash.pop("id", None)
-
-    template = next(p for p in dash["panels"] if p.get("repeat") == "sensor_id")
-    others = [p for p in dash["panels"] if p is not template and p.get("type") != "alertlist"]
-
-    per_row = min(len(sensors), MAX_PER_ROW) or 1
-    # Spread the 24 grid columns over the row, e.g. 5 sensors -> widths 5,5,5,5,4.
+def _expand_repeat(template: dict, sensors: list, y: int) -> tuple[list[dict], int]:
+    """One copy of a repeated panel per sensor, laid out like Grafana does. Returns (panels, height)."""
+    per_row = min(len(sensors), template.get("maxPerRow") or MAX_PER_ROW) or 1
+    # Spread the 24 grid columns over a row, e.g. 5 per row -> widths 5,5,5,5,4.
     widths = [24 // per_row + (1 if col < 24 % per_row else 0) for col in range(per_row)]
-    stats = []
+    h = template["gridPos"]["h"]
+    copies = []
     for i, sensor in enumerate(sensors):
         panel = copy.deepcopy(template)
         for key in ("repeat", "repeatDirection", "maxPerRow"):
             panel.pop(key, None)
-        panel["id"] = 100 + i
+        panel["id"] = template["id"] * 100 + i
         panel["title"] = f"{sensor.sensor_id} · {sensor.location}"
         _replace_in_targets(panel, "$sensor_id", sensor.sensor_id)
         col = i % per_row
-        panel["gridPos"] = {"h": STAT_ROW_HEIGHT, "w": widths[col],
-                            "x": sum(widths[:col]), "y": (i // per_row) * STAT_ROW_HEIGHT}
-        stats.append(panel)
-
+        # In a partly filled last row, widen the panels so the row is still full.
+        in_row = min(per_row, len(sensors) - (i - col))
+        row_widths = widths if in_row == per_row else \
+            [24 // in_row + (1 if c < 24 % in_row else 0) for c in range(in_row)]
+        panel["gridPos"] = {"h": h, "w": row_widths[col], "x": sum(row_widths[:col]),
+                            "y": y + (i // per_row) * h}
+        copies.append(panel)
     rows = -(-len(sensors) // per_row)
-    shift = rows * STAT_ROW_HEIGHT - template["gridPos"]["h"]
-    for panel in others:
-        panel["gridPos"] = dict(panel["gridPos"], y=panel["gridPos"]["y"] + shift)
-        # The time series filtered by the variable; without it, it simply shows every sensor.
+    return copies, rows * h
+
+
+def expand_for_public(dashboard: dict, sensors: list) -> dict:
+    """Variable-free copy of the dashboard for external sharing.
+
+    Every panel repeated over $sensor_id becomes one panel per sensor in the catalogue; panels below
+    move down to make room. The alert-list panel is dropped (it needs a signed-in user) and a panel
+    beside it on the same row is widened into the gap.
+    """
+    dash = copy.deepcopy(dashboard)
+    dash["templating"] = {"list": []}
+    dash.pop("id", None)
+
+    panels = sorted(dash["panels"], key=lambda p: (p["gridPos"]["y"], p["gridPos"]["x"]))
+    dropped = [p["gridPos"] for p in panels if p.get("type") == "alertlist"]
+    out, shift = [], 0
+    for panel in panels:
+        if panel.get("type") == "alertlist":
+            continue
+        pos = dict(panel["gridPos"], y=panel["gridPos"]["y"] + shift)
+        if panel.get("repeat") == "sensor_id":
+            copies, height = _expand_repeat(panel, sensors, pos["y"])
+            out += copies
+            shift += height - panel["gridPos"]["h"]
+            continue
+        for gap in dropped:
+            if gap["y"] == panel["gridPos"]["y"] and pos["x"] + pos["w"] == gap["x"]:
+                pos["w"] += gap["w"]
+        panel["gridPos"] = pos
+        # Panels filtered by the variable simply show every sensor.
         _replace_in_targets(panel, ' AND "sensor_id" =~ /^$sensor_id$/', "")
-        if panel.get("type") == "table":
-            panel["gridPos"]["w"] = 24
-    dash["panels"] = stats + others
+        out.append(panel)
+    dash["panels"] = out
     return dash
 
 

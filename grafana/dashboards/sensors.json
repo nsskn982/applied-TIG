@@ -1,14 +1,21 @@
 {
   "uid": "sensors",
   "title": "Sensor status",
-  "description": "Generic, metadata-driven dashboard: one Stat panel is repeated per sensor and gets its thresholds from PostgreSQL.",
-  "tags": ["tig", "sensors"],
+  "description": "Metadata-driven sensor dashboard. Every per-sensor number (limits, ranges, units) comes from PostgreSQL; panels are repeated per sensor, so adding a sensor needs no dashboard change.",
+  "tags": [
+    "tig",
+    "sensors"
+  ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "editable": true,
+  "graphTooltip": 1,
   "refresh": "10s",
-  "time": { "from": "now-1h", "to": "now" },
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
   "links": [
     {
       "title": "Sample day (24 Nov 2026)",
@@ -24,32 +31,320 @@
         "name": "sensor_id",
         "label": "Sensor",
         "type": "query",
-        "datasource": { "type": "grafana-postgresql-datasource", "uid": "metadata" },
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "metadata"
+        },
         "definition": "SELECT sensor_id FROM sensors WHERE active ORDER BY sensor_id",
         "query": "SELECT sensor_id FROM sensors WHERE active ORDER BY sensor_id",
         "refresh": 1,
         "multi": true,
         "includeAll": true,
-        "current": { "selected": true, "text": ["All"], "value": ["$__all"] },
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
         "sort": 1
       }
     ]
   },
   "panels": [
     {
+      "id": 50,
+      "type": "row",
+      "title": "Overview",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "id": 10,
+      "type": "gauge",
+      "title": "Sensors reporting",
+      "description": "Sensors with a reading in the last 5 minutes, out of the active sensors in the PostgreSQL catalogue (the gauge maximum). Green only when every sensor reports.",
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 0,
+        "y": 1
+      },
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT count(\"last\") FROM (SELECT last(\"value\") FROM \"env\" WHERE time > now() - 5m GROUP BY \"sensor_id\")",
+          "alias": "reporting"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "metadata"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT count(*)::int AS total FROM sensors WHERE active"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "configFromData",
+          "options": {
+            "configRefId": "B",
+            "mappings": [
+              {
+                "fieldName": "total",
+                "handlerKey": "max"
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "decimals": 0,
+          "noValue": "0",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "percentage",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 50
+              },
+              {
+                "color": "green",
+                "value": 100
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showThresholdMarkers": true,
+        "showThresholdLabels": false,
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 11,
+      "type": "stat",
+      "title": "Last reading received",
+      "description": "Time of the newest reading from any sensor (last 24 h). More than a few seconds means the simulator or the ingest path has stopped.",
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 6,
+        "y": 1
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT last(\"value\") FROM \"env\" WHERE time > now() - 24h"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dateTimeFromNow",
+          "noValue": "none in 24 h",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^Time$/",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 12,
+      "type": "stat",
+      "title": "Readings stored (24 h)",
+      "description": "Number of points written to InfluxDB in the last 24 hours, across all sensors.",
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 12,
+        "y": 1
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT count(\"value\") FROM \"env\" WHERE time > now() - 24h"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "noValue": "0",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "purple"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 13,
+      "type": "stat",
+      "title": "Sensors by type",
+      "description": "Active sensors in the PostgreSQL catalogue, grouped by type.",
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 18,
+        "y": 1
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "metadata"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT type, count(*)::int AS sensors FROM sensors WHERE active GROUP BY type ORDER BY type"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^sensors$/",
+          "values": true
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "justifyMode": "center",
+        "orientation": "vertical"
+      }
+    },
+    {
+      "id": 51,
+      "type": "row",
+      "title": "Live status",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 6
+      }
+    },
+    {
       "id": 1,
       "type": "stat",
       "title": "$sensor_id",
       "description": "Latest reading in the last 5 min. Green < warn_max <= yellow < crit_max <= red; OFFLINE when nothing arrived for 5 min. Thresholds come from PostgreSQL via 'Config from query results': warn_max/crit_max become min/max, and percentage thresholds 0 % / 100 % land exactly on them.",
-      "gridPos": { "h": 5, "w": 24, "x": 0, "y": 0 },
+      "gridPos": {
+        "h": 5,
+        "w": 24,
+        "x": 0,
+        "y": 7
+      },
       "repeat": "sensor_id",
       "repeatDirection": "h",
       "maxPerRow": 6,
-      "datasource": { "type": "datasource", "uid": "-- Mixed --" },
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
       "targets": [
         {
           "refId": "A",
-          "datasource": { "type": "influxdb", "uid": "influxdb" },
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
           "rawQuery": true,
           "resultFormat": "time_series",
           "query": "SELECT last(\"value\") FROM \"env\" WHERE time > now() - 5m AND \"sensor_id\" = '$sensor_id'",
@@ -57,7 +352,10 @@
         },
         {
           "refId": "B",
-          "datasource": { "type": "grafana-postgresql-datasource", "uid": "metadata" },
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "metadata"
+          },
           "rawQuery": true,
           "editorMode": "code",
           "format": "table",
@@ -70,9 +368,18 @@
           "options": {
             "configRefId": "B",
             "mappings": [
-              { "fieldName": "warn_max", "handlerKey": "min" },
-              { "fieldName": "crit_max", "handlerKey": "max" },
-              { "fieldName": "grafana_unit", "handlerKey": "unit" }
+              {
+                "fieldName": "warn_max",
+                "handlerKey": "min"
+              },
+              {
+                "fieldName": "crit_max",
+                "handlerKey": "max"
+              },
+              {
+                "fieldName": "grafana_unit",
+                "handlerKey": "unit"
+              }
             ]
           }
         }
@@ -81,26 +388,50 @@
         "defaults": {
           "decimals": 1,
           "noValue": "OFFLINE",
-          "color": { "mode": "thresholds" },
+          "color": {
+            "mode": "thresholds"
+          },
           "thresholds": {
             "mode": "percentage",
             "steps": [
-              { "color": "green", "value": null },
-              { "color": "yellow", "value": 0 },
-              { "color": "red", "value": 100 }
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 100
+              }
             ]
           },
           "mappings": [
             {
               "type": "special",
-              "options": { "match": "null", "result": { "text": "OFFLINE", "color": "#8e8e8e", "index": 0 } }
+              "options": {
+                "match": "null",
+                "result": {
+                  "text": "OFFLINE",
+                  "color": "#8e8e8e",
+                  "index": 0
+                }
+              }
             }
           ]
         },
         "overrides": []
       },
       "options": {
-        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
         "colorMode": "background",
         "graphMode": "none",
         "textMode": "value",
@@ -110,13 +441,222 @@
       }
     },
     {
+      "id": 52,
+      "type": "row",
+      "title": "Trend per sensor (with limits from PostgreSQL)",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 12
+      }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "$sensor_id",
+      "description": "Reading over the selected time range, with this sensor's Warning and Critical limits drawn from PostgreSQL. Gaps mean the sensor was offline.",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 13
+      },
+      "repeat": "sensor_id",
+      "repeatDirection": "h",
+      "maxPerRow": 3,
+      "interval": "10s",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "query": "SELECT mean(\"value\") FROM \"env\" WHERE $timeFilter AND \"sensor_id\" = '$sensor_id' GROUP BY time($__interval) fill(null)",
+          "alias": "Reading"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "metadata"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "time_series",
+          "rawSql": "SELECT t AS time, warn_max AS \"Warning\", crit_max AS \"Critical\" FROM sensors, (VALUES ($__timeFrom()::timestamptz), ($__timeTo()::timestamptz)) AS v(t) WHERE sensor_id = '$sensor_id' ORDER BY 1"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "metadata"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT grafana_unit FROM sensor_display WHERE sensor_id = '$sensor_id'"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "configFromData",
+          "options": {
+            "configRefId": "C",
+            "mappings": [
+              {
+                "fieldName": "grafana_unit",
+                "handlerKey": "unit"
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 1,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#2E86DE"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "lineInterpolation": "smooth",
+            "fillOpacity": 18,
+            "gradientMode": "opacity",
+            "showPoints": "never",
+            "spanNulls": 60000,
+            "axisBorderShow": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Warning"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#F2CC0C"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    8
+                  ]
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineInterpolation",
+                "value": "linear"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Critical"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#E02F44"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    8
+                  ]
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineInterpolation",
+                "value": "linear"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 53,
+      "type": "row",
+      "title": "All sensors",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 21
+      }
+    },
+    {
       "id": 2,
       "type": "timeseries",
       "title": "Readings by sensor",
-      "description": "Log scale so degC, %RH and ppm share one axis readably.",
-      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 5 },
-      "datasource": { "type": "influxdb", "uid": "influxdb" },
-      "interval": "5s",
+      "description": "All selected sensors on one log-scale axis, so degC, %RH and ppm stay readable together.",
+      "gridPos": {
+        "h": 9,
+        "w": 24,
+        "x": 0,
+        "y": 22
+      },
+      "datasource": {
+        "type": "influxdb",
+        "uid": "influxdb"
+      },
+      "interval": "10s",
       "targets": [
         {
           "refId": "A",
@@ -128,44 +668,246 @@
       ],
       "fieldConfig": {
         "defaults": {
+          "decimals": 1,
+          "color": {
+            "mode": "palette-classic"
+          },
           "custom": {
             "drawStyle": "line",
             "lineWidth": 2,
+            "lineInterpolation": "smooth",
+            "fillOpacity": 6,
             "showPoints": "never",
-            "spanNulls": false,
-            "scaleDistribution": { "type": "log", "log": 10 }
+            "spanNulls": 60000,
+            "scaleDistribution": {
+              "type": "log",
+              "log": 10
+            }
           }
         },
         "overrides": []
       },
       "options": {
-        "legend": { "displayMode": "table", "placement": "right", "calcs": ["lastNotNull", "min", "max"] },
-        "tooltip": { "mode": "multi", "sort": "none" }
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "min",
+            "max",
+            "mean"
+          ],
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
       }
     },
     {
-      "id": 3,
-      "type": "table",
-      "title": "Sensor metadata (PostgreSQL)",
-      "gridPos": { "h": 8, "w": 16, "x": 0, "y": 15 },
-      "datasource": { "type": "grafana-postgresql-datasource", "uid": "metadata" },
-      "targets": [
-        {
-          "refId": "A",
-          "rawQuery": true,
-          "editorMode": "code",
-          "format": "table",
-          "rawSql": "SELECT sensor_id, location, type, unit, model, normal_min, normal_max, warn_max, crit_max, range_min, range_max, active FROM sensors ORDER BY sensor_id"
-        }
-      ],
-      "fieldConfig": { "defaults": {}, "overrides": [] },
-      "options": { "showHeader": true, "cellHeight": "sm" }
+      "id": 54,
+      "type": "row",
+      "title": "Sensor details",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 31
+      }
     },
     {
       "id": 4,
+      "type": "table",
+      "title": "Catalogue and latest reading",
+      "description": "PostgreSQL metadata joined with the newest InfluxDB reading per sensor (last 24 h) on sensor_id.",
+      "gridPos": {
+        "h": 9,
+        "w": 16,
+        "x": 0,
+        "y": 32
+      },
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "metadata"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT sensor_id, location, type, model, unit, warn_max, crit_max, range_min || ' to ' || range_max AS valid_range FROM sensors WHERE active ORDER BY sensor_id"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "influxdb"
+          },
+          "rawQuery": true,
+          "resultFormat": "table",
+          "query": "SELECT last(\"value\") AS \"latest\" FROM \"env\" WHERE time > now() - 24h GROUP BY \"sensor_id\""
+        }
+      ],
+      "transformations": [
+        {
+          "id": "joinByField",
+          "options": {
+            "byField": "sensor_id",
+            "mode": "outer"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "indexByName": {
+              "sensor_id": 0,
+              "location": 1,
+              "type": 2,
+              "model": 3,
+              "latest": 4,
+              "unit": 5,
+              "warn_max": 6,
+              "crit_max": 7,
+              "valid_range": 8,
+              "Time": 9,
+              "Time env": 9
+            },
+            "renameByName": {
+              "sensor_id": "Sensor",
+              "location": "Location",
+              "type": "Type",
+              "model": "Model",
+              "latest": "Latest",
+              "unit": "Unit",
+              "warn_max": "Warn ≥",
+              "crit_max": "Crit ≥",
+              "valid_range": "Valid range",
+              "Time": "Last seen",
+              "Time env": "Last seen"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Last seen"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeFromNow"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Latest"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#2E86DE"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Crit ≥"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#E02F44"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Warn ≥"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#F2CC0C"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": [
+          {
+            "displayName": "Sensor",
+            "desc": false
+          }
+        ]
+      }
+    },
+    {
+      "id": 5,
       "type": "alertlist",
       "title": "Active alerts (Critical, Offline, Faulty)",
-      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 15 },
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 16,
+        "y": 32
+      },
       "options": {
         "viewMode": "list",
         "groupMode": "default",
@@ -176,7 +918,13 @@
         "alertName": "",
         "alertInstanceLabelFilter": "",
         "showInstances": true,
-        "stateFilter": { "firing": true, "pending": true, "noData": true, "error": true, "normal": false }
+        "stateFilter": {
+          "firing": true,
+          "pending": true,
+          "noData": true,
+          "error": true,
+          "normal": false
+        }
       }
     }
   ]

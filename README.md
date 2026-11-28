@@ -98,8 +98,21 @@ Every per-sensor number lives in PostgreSQL, so **no panel or alert rule mention
 | Offline | no data for 5 min | Stat panel: value mapping *null* → grey "OFFLINE" + alert rule **Sensor offline** |
 | Faulty | outside `range_min`…`range_max`, or unchanged for 30 min | Alert rules **Sensor faulty (out of range)** and **(stuck)** |
 
-**Dashboard.** One Stat panel is repeated for each value of the `$sensor_id` variable, which comes from PostgreSQL.
-Each copy runs two queries:
+**Dashboard layout** (`grafana/dashboards/sensors.json`, five rows):
+
+| Row | Panels |
+|---|---|
+| Overview | gauge of sensors reporting in the last 5 min out of the catalogue total; time since the last reading; readings stored in 24 h; sensors per type |
+| Live status | one coloured status tile per sensor |
+| Trend per sensor | one chart per sensor, with its Warning/Critical limits drawn as dashed lines from PostgreSQL |
+| All sensors | every sensor on one log-scale chart |
+| Sensor details | catalogue joined with each sensor's latest reading and "last seen"; active alerts |
+
+Short gaps of up to 1 min are bridged in the charts. Longer gaps stay visible, so an offline sensor shows
+as a break in its line.
+
+**Status tiles.** One Stat panel is repeated for each value of the `$sensor_id` variable, which comes from
+PostgreSQL. Each copy runs two queries:
 - **A** (InfluxQL) gets the last value in the last 5 min.
 - **B** (SQL) gets that sensor's `warn_max` and `crit_max`.
 
